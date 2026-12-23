@@ -8,5 +8,6 @@ export { ERROR_STATUS, isAuthRequired, isPlugboardError, PlugboardError } from "
 export { plugboard } from "./plugboard.ts";
 export { PlugboardConfigError } from "./resolve-config.ts";
 export type { Store } from "./store.ts";
+export { resolveTier } from "./tool-policy.ts";
 export type * from "./types.ts";
 export type * from "./views.ts";
