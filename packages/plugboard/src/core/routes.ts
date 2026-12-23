@@ -2,6 +2,7 @@
 // routes by it. Paths are relative to basePath, with :params and a trailing *wildcard.
 
 import type { z } from "zod";
+import type { Api } from "./api.ts";
 import * as s from "./schemas.ts";
 import type { Action } from "./types.ts";
 
@@ -107,3 +108,11 @@ export function routeSpec(method: Method, path: string): RouteSpec {
   if (!spec) throw new Error(`no route ${method} ${path} in the route table`);
   return spec;
 }
+
+// Compile-time check that the table's `api` names are exactly the functions of `Api`.
+type ApiFunctionName = {
+  [N in Exclude<keyof Api, "purge">]: `${N}.${Extract<keyof Api[N], string>}`;
+}[Exclude<keyof Api, "purge">];
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const apiNamesMatch: Same<ApiName, ApiFunctionName> = true;
+void apiNamesMatch;

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import type { Module } from "./module.ts";
 import { MODULE_NAMES, routeTable } from "./routes.ts";
 import * as s from "./schemas.ts";
 
@@ -79,8 +80,14 @@ describe("route table", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  test("every module is one of contracts.md §5", () => {
+  test("every module is one of contracts.md §5, and each has its file", async () => {
     for (const route of routeTable) expect(MODULE_NAMES).toContain(route.module);
+    for (const name of MODULE_NAMES) {
+      const file = (await import(`./modules/${name}.ts`)) as Record<string, Module>;
+      const exported = Object.values(file);
+      expect(exported, name).toHaveLength(1);
+      expect(Array.isArray(exported[0]?.routes), name).toBe(true);
+    }
   });
 
   test("params schemas name exactly the path's parameters", () => {
