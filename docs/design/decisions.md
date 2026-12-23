@@ -22,3 +22,4 @@
 | D18 | CI stages releases with a stage-only npm token and a maintainer approves each version with 2FA; trusted publishing may replace the token after the first release | 2026-12-23 |
 | D19 | Releases use npm trusted publishing from the Release workflow; the stage-only NPM_TOKEN is retired (supersedes the token part of D17 and D18) | 2026-12-23 |
 | D20 | The checked fetch has a fourth purpose, `download`, for archives the caller streams and limits itself; MCP response bodies are streams outside the total timeout ([security.md](security.md) §1) | 2026-12-23 |
+| D21 | `SKILL.md` frontmatter is parsed as YAML 1.2 (core schema) with the `yaml` package, strictly typed; skill files are keyed by skill id, and a path cannot also be a directory ([skills.md](skills.md) §1, §4, §6) | 2026-12-23 |

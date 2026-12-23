@@ -741,8 +741,8 @@ describe("plugboard()", () => {
     expect(c.config.basePath).toBe("/api/plugboard");
     // A table route whose caps.api function no module implements yet; whoever implements
     // the skills module moves this to another unimplemented route.
-    await expect(c.handler(request("/skills", { user: "member" }))).rejects.toThrow(
-      /caps\.api\.skills\.list is not implemented yet/,
+    await expect(c.handler(request("/skills/search?q=pdf", { user: "member" }))).rejects.toThrow(
+      /caps\.api\.skills\.search is not implemented yet/,
     );
     // Whoever implements the registry module (#7) moves this to another unimplemented api.
     await expect(c.api.registry.search(member)).rejects.toThrow(/not implemented yet/);
