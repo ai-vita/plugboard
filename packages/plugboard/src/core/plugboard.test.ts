@@ -777,7 +777,9 @@ describe("plugboard()", () => {
     await expect(deps?.fetch("ftp://example.com", { purpose: "mcp" })).rejects.toMatchObject({
       code: "blocked_url",
     });
-    expect(() => deps?.catalog).toThrow(/loadCatalog/);
+    // The catalog is loaded at startup: the curated entries (none yet) and the host's own.
+    expect(deps?.catalog).toEqual([]);
+    expect(Object.isFrozen(deps?.catalog)).toBe(true);
     await expect(deps?.runtime.connect({} as never)).rejects.toThrow(/createRuntime/);
   });
 });
