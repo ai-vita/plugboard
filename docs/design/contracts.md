@@ -50,7 +50,7 @@ interface ToolDef {                   // MCP tool definition as listed by the se
 }
 ```
 
-Row types `Connector`, `Connection`, `Skill`, `SkillFileEntry` and `AccessToken` mirror the tables in [data-model.md](data-model.md) with camelCase fields and decrypted secrets typed as below:
+Row types `Connector`, `Connection`, `Skill`, `SkillFileEntry` and `AccessToken` mirror the tables in [data-model.md](data-model.md) with camelCase fields and `Date` timestamps. Encrypted columns (`Connector.client`, `Connection.secrets`) hold the envelope as `Encrypted<T>`, a string branded with its plaintext type. A `Store` keeps it as opaque text; only the core encrypts and decrypts it, because the AAD names the row ([auth.md](auth.md) §3.1), and `encryptJson`/`decryptJson` in `src/core/encrypted.ts` do it for the plaintext types below:
 
 ```ts
 interface ConnectionSecrets {
@@ -65,7 +65,14 @@ interface ConnectionSecrets {
 }
 interface ConnectorClient { issuer: string; clientId: string; clientSecret?: string } // admin-entered pre-registered client
 
-type NewConnector = Omit<Connector, "id" | "createdAt" | "updatedAt">;   // likewise NewConnection, NewSkill, NewAccessToken
+type Encrypted<T> = string & { readonly __plaintext?: T };
+
+type NewConnector = Omit<Connector, "id" | "createdAt" | "updatedAt">;   // likewise NewSkill, NewAccessToken
+type NewConnection = Omit<Connection, "id" | "createdAt" | "updatedAt" | "version" | "credentialsVersion">; // both start at 0
+// Patches cannot change ids, scoping, creators or the store's own counters:
+type ConnectorPatch = Partial<Omit<Connector, "id" | "orgId" | "createdBy" | "createdAt" | "updatedAt">>;
+type ConnectionPatch = Partial<Omit<Connection, "id" | "orgId" | "connectorId" | "ownerUserId" | "version" | "createdBy" | "createdAt" | "updatedAt">>;
+type SkillPatch = Partial<Omit<Skill, "id" | "orgId" | "ownerUserId" | "createdBy" | "createdAt" | "updatedAt">>;
 type ResourceRef =
   | { type: "connector"; id: string }
   | { type: "connection"; connectorId: string; scope: ConnectionScope; ownerUserId: string | null }
@@ -155,7 +162,9 @@ The name a model or gateway client sees is `exposedName(slug, serverToolName)`:
 
 The runtime keeps a lookup table from exposed name to `{ connectorId, serverToolName }`. Code must never recover a tool by splitting an exposed name on `_`.
 
-Connector slugs match `^[a-z][a-z0-9-]{0,23}$` and are unique per organization. The default is the catalog id, or the title lowercased with runs of other characters replaced by one `-`, trimmed of `-`, prefixed with `c` if it does not start with a letter, and cut to 24 characters (`connector` if empty). On a clash, cut it so that `-2`, `-3`, … still fits in 24 characters and append the suffix.
+Connector slugs match `^[a-z][a-z0-9-]{0,23}$` and are unique per organization. The default is the catalog id, or the title lowercased with runs of other characters replaced by one `-`, trimmed of `-`, prefixed with `c` if it does not start with a letter, cut to 24 characters and trimmed of a trailing `-` again (`connector` if empty). A catalog id that is not a valid slug (a host entry) goes through the same rule instead of the title. On a clash, cut it so that `-2`, `-3`, … still fits in 24 characters (dropping a trailing `-` of the cut part) and append the suffix.
+
+`exposedName`, `exposedNames` (step 4 over a whole tool set), `defaultSlug` and `uniqueSlug` are in `src/core/tool-names.ts`.
 
 ## 4. Store interface
 
@@ -204,6 +213,18 @@ interface Store {
 }
 ```
 
+The patch parameters are the `*Patch` types of §1. Behaviour every implementation shares, checked by `runStoreContractTests` (`src/core/testing/store-contract.ts`):
+
+- `create` with a taken unique key throws `conflict` with `field` `"slug"`, `"name"` or `"tokenHash"`; `update` to a taken slug or name likewise.
+- `update` of a row that is missing in the organization throws `not_found`. `connections.update` with a stale `expectedVersion` returns `null` and changes nothing; it never sets `credentialsVersion` itself: the caller sets `credentialsVersion: row.credentialsVersion + 1` in a compare-and-swap update when credentials change.
+- `delete` of a missing row, or one in another organization, does nothing.
+- `upsertPending` returns an existing row for (connectorId, owner) unchanged.
+- `skills.delete` and `purge` delete rows only; skill files are deleted through `SkillFiles.delete(ref)` afterwards ([integration.md](integration.md) §7).
+- `purge({})` throws `validation`.
+- `transaction` rolls back every write of a function that throws.
+
+`src/core/memory-store.ts` is the in-memory implementation for unit tests.
+
 ## 5. Modules and routes
 
 The handler composes route modules so that parallel work never edits one router file. Each feature module exports:
@@ -211,7 +232,7 @@ The handler composes route modules so that parallel work never edits one router 
 ```ts
 interface Module {
   routes: Route[];
-  api?: Record<string, Record<string, (ctx: Context, input?: any) => Promise<unknown>>>; // merged into caps.api by namespace; a duplicate key throws
+  api?: { [N in Exclude<keyof Api, "purge">]?: Partial<Api[N]> }; // merged into caps.api by namespace; a duplicate key throws
 }
 interface Route {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -221,7 +242,7 @@ interface Route {
 }
 ```
 
-`ModuleDeps` gives a module the resolved config (with `skillFiles` always resolved), store, crypto, checked fetch, catalog, runtime and the `authorize` helper. Routes with `auth: "token"` receive `ctx: null` and call `resolveGatewayContext(req)` ([gateway.md](gateway.md) §2). The full route list is in [http-api.md](http-api.md) §1; the contracts issue writes it as a typed table (method, path, auth, action, `caps.api` name, request and response zod schemas) that modules implement.
+`ModuleDeps` gives a module the resolved config (with `skillFiles` always resolved), store, crypto, checked fetch, catalog, runtime and the `authorize` helper. Routes with `auth: "token"` receive `ctx: null` and call `resolveGatewayContext(req)` ([gateway.md](gateway.md) §2). The full route list is in [http-api.md](http-api.md) §1; the contracts issue writes it as a typed table (method, path, auth, action, `caps.api` name, owning module, request and response zod schemas) in `src/core/routes.ts`, with the schemas in `src/core/schemas.ts`, that modules implement. A test reads http-api.md and fails when the table and the design differ. `Api` (`src/core/api.ts`) types `caps.api`; `ModuleDeps`, `Route` and `Module` are in `src/core/module.ts`; `PlugboardConfig`, `ResolvedConfig` and `Caps` in `src/core/config.ts`.
 
 To keep parallel issues out of each other's files, the contracts issue creates every file that several issues would otherwise create or edit, with final signatures and bodies that throw "not implemented" unless noted. The core wires all of them into `ModuleDeps` and `caps`; later issues replace only the bodies of the files they own.
 
@@ -229,17 +250,17 @@ To keep parallel issues out of each other's files, the contracts issue creates e
 |---|---|---|
 | `src/core/modules/<name>.ts` for `catalog`, `registry`, `connectors`, `connections`, `oauth`, `policy`, `skills`, `skill-sources`, `tokens`, `gateway` | `{ routes: [] }` | the feature's issue |
 | `src/core/crypto.ts` | `createCrypto(secrets: string[]): { encrypt(plaintext, aad), decrypt(envelope, aad) }` | encryption issue |
-| `src/core/checked-fetch.ts` | `createCheckedFetch({ allowPrivateNetwork }): (input, init & { purpose: "mcp" \| "discovery" \| "metadata" }) => Promise<Response>`, `assertAllowedUrl(url)`, `validateReturnTo(path)`, `redact(url)` | checked-fetch issue |
+| `src/core/checked-fetch.ts` | `createCheckedFetch({ allowPrivateNetwork }): (input, init & { purpose: "mcp" \| "discovery" \| "metadata" }) => Promise<Response>`, `assertAllowedUrl(url, { allowPrivateNetwork }): URL`, `validateReturnTo(path)`, `redact(url)` | checked-fetch issue |
 | `src/core/catalog.ts` | `loadCatalog(config): CatalogEntry[]` | catalog issue |
 | `src/core/tool-cache.ts` | `updateToolCache(store, orgId, connectorId, tools)` | OAuth connect issue |
-| `src/core/runtime.ts` | `createRuntime(deps)` returning `caps.runtime` and `caps.connect` | runtime issue |
+| `src/core/runtime.ts` | `createRuntime(deps: Omit<ModuleDeps, "runtime">)` returning `caps.runtime` and `caps.connect` | runtime issue |
 | `src/core/skill-files.ts` | `dbSkillFiles(store): SkillFiles`, written in full by the contracts issue | contracts issue |
-| `src/core/gateway-context.ts` | `resolveGatewayContext(req, deps)` | access-token issue |
+| `src/core/gateway-context.ts` | `resolveGatewayContext(req, deps): Promise<{ orgId, userId, tokenId } \| null>` (null: missing, unknown or expired token) | access-token issue |
 
 An issue may make a one-line call-site change in a file owned by an issue it is blocked by (already merged), for example calling a header helper from `modules/oauth.ts`; anything larger goes in a file of its own.
 
 ## 6. Utility contracts
 
 - The checked fetch from `createCheckedFetch` is the only `fetch` that touches a user- or server-supplied URL ([security.md](security.md) §1).
-- `encrypt(plaintext, aad)` and `decrypt(envelope, aad)` from `createCrypto` ([auth.md](auth.md) §3.1).
-- `newId(prefix)`: ids are `${prefix}_${26 chars Crockford base32}` from 16 random bytes; prefixes `con` (connector), `cnx` (connection), `skl` (skill), `pat` (access token).
+- `encrypt(plaintext: string, aad: string): string` and `decrypt(envelope: string, aad: string): string`, synchronous, from `createCrypto` ([auth.md](auth.md) §3.1).
+- `newId(prefix)` (`src/core/ids.ts`; stores call it in `create`): ids are `${prefix}_${26 chars Crockford base32}` from 16 random bytes; prefixes `con` (connector), `cnx` (connection), `skl` (skill), `pat` (access token).
