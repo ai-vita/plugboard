@@ -740,9 +740,9 @@ describe("plugboard()", () => {
     const c = plugboard(baseConfig());
     expect(c.config.basePath).toBe("/api/plugboard");
     // A table route whose caps.api function no module implements yet; whoever implements
-    // tokens (#23) moves this to another unimplemented route.
-    await expect(c.handler(request("/tokens", { user: "member" }))).rejects.toThrow(
-      /caps\.api\.tokens\.list is not implemented yet/,
+    // the skills module moves this to another unimplemented route.
+    await expect(c.handler(request("/skills", { user: "member" }))).rejects.toThrow(
+      /caps\.api\.skills\.list is not implemented yet/,
     );
     await expect(c.api.connectors.list(member)).rejects.toThrow(/not implemented yet/);
     // A route without a caps.api function and no module route yet.
