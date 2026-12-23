@@ -350,6 +350,25 @@ describe("parsing into the caps.api input", () => {
     expect(await errorOf(broken)).toMatchObject({ code: "validation" });
   });
 
+  test("an encoded slash cannot smuggle ../ into a file path", async () => {
+    const c = caps();
+    delete calls["skills.writeFile"];
+    const res = await c.handler(
+      request("/skills/skl_1/files/..%2F..%2Fsecret", {
+        method: "PUT",
+        user: "member",
+        body: "x",
+        type: "application/octet-stream",
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toMatchObject({
+      code: "validation",
+      details: { issues: [expect.objectContaining({ code: "invalid_path" })] },
+    });
+    expect(calls["skills.writeFile"]).toBeUndefined();
+  });
+
   test("a bytes body becomes content", async () => {
     const c = caps();
     const res = await c.handler(

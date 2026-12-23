@@ -51,7 +51,33 @@ describe("createRouter", () => {
   });
 
   test("parameters are decoded", () => {
-    expect(router.match("GET", "/skills/a%2Fb")).toMatchObject({ params: { id: "a/b" } });
+    expect(router.match("GET", "/skills/a%20b%C3%A9")).toMatchObject({ params: { id: "a bé" } });
+  });
+
+  test.each([
+    "/skills/a%2Fb",
+    "/skills/skl_1/files/..%2F..%2Fsecret",
+    "/skills/skl_1/files/%2Fetc%2Fpasswd",
+    "/skills/skl_1/files/a%2F%2Fb",
+    "/skills/skl_1/files/a%5Cb",
+    "/skills/skl_1/files/dir/%2E%2E",
+    "/skills/skl_1/files/%2e",
+  ])("an encoded separator or dot segment in %s is a validation error", (path) => {
+    try {
+      router.match("GET", path);
+      expect.unreachable();
+    } catch (e) {
+      expect(isPlugboardError(e, "validation")).toBe(true);
+    }
+  });
+
+  test("decoding happens only for the chosen route", () => {
+    // A malformed escape in a path that matches nothing is still a plain 404.
+    expect(router.match("GET", "/skills/%zz/extra/more")).toEqual({ kind: "not_found" });
+    expect(router.match("DELETE", "/skills/%zz")).toEqual({
+      kind: "method_not_allowed",
+      allow: expect.arrayContaining(["GET", "PATCH"]),
+    });
   });
 
   test("malformed percent-encoding is a validation error", () => {

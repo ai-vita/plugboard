@@ -46,24 +46,39 @@ function compareSpecificity(a: Segment[], b: Segment[]): number {
   return b.length - a.length;
 }
 
-function decode(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    throw new PlugboardError("validation", "Malformed percent-encoding in the path", {
-      issues: [{ code: "invalid_path", message: "malformed percent-encoding" }],
-    });
-  }
+function invalidPath(message: string): PlugboardError<"validation"> {
+  return new PlugboardError("validation", `Invalid path: ${message}`, {
+    issues: [{ code: "invalid_path", message }],
+  });
 }
 
-function matchSegments(segments: Segment[], parts: string[]): Record<string, string> | null {
-  const params: Record<string, string> = {};
+/**
+ * One path segment, percent-decoded. An encoded "/" or "\\" would split it after the router
+ * checked it, and "." or ".." would climb out of it, so those are refused: a parameter or a
+ * wildcard part is always exactly one segment.
+ */
+function decode(segment: string): string {
+  let value: string;
+  try {
+    value = decodeURIComponent(segment);
+  } catch {
+    throw invalidPath("malformed percent-encoding");
+  }
+  if (/[/\\]/.test(value) || value === "." || value === "..") {
+    throw invalidPath("a segment may not contain an encoded slash, backslash or dot segment");
+  }
+  return value;
+}
+
+/** Raw params of a route whose shape fits; nothing is decoded until the route is chosen. */
+function matchSegments(segments: Segment[], parts: string[]): Record<string, string[]> | null {
+  const params: Record<string, string[]> = {};
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i] as Segment;
     if (seg.kind === "wildcard") {
       const rest = parts.slice(i);
       if (rest.length === 0 || rest.some((p) => p === "")) return null;
-      params[seg.name] = rest.map(decode).join("/");
+      params[seg.name] = rest;
       return params;
     }
     const part = parts[i];
@@ -71,10 +86,16 @@ function matchSegments(segments: Segment[], parts: string[]): Record<string, str
     if (seg.kind === "static") {
       if (part !== seg.value) return null;
     } else {
-      params[seg.name] = decode(part);
+      params[seg.name] = [part];
     }
   }
   return parts.length === segments.length ? params : null;
+}
+
+function decodeParams(raw: Record<string, string[]>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(raw).map(([name, parts]) => [name, parts.map(decode).join("/")]),
+  );
 }
 
 export interface Router<T> {
@@ -102,7 +123,9 @@ export function createRouter<T>(
       for (const route of compiled) {
         const params = matchSegments(route.segments, parts);
         if (!params) continue;
-        if (route.method === method) return { kind: "match", value: route.value, params };
+        if (route.method === method) {
+          return { kind: "match", value: route.value, params: decodeParams(params) };
+        }
         allow.add(route.method);
       }
       return allow.size > 0
