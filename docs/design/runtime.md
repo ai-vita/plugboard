@@ -25,7 +25,7 @@ interface RuntimeConnection {
   cachedTools: ToolDef[];             // from connections.md §2
   tier(tool: ToolDef): Tier;          // resolveTier with this connector's policy
   exposedName(serverToolName: string): string; // contracts.md §3
-  noteTools(tools: ToolDef[]): Promise<void>;  // updates the tool cache after a live listing
+  noteTools(tools: ToolDef[]): Promise<void>;  // updateToolCache after a live listing (connections.md §2)
 }
 ```
 
@@ -43,6 +43,7 @@ One harness session can be advanced by different members (a Vita task thread), s
 
 - `orgId = ctx.turn.run.tenantId` (no tenant → no tools, no skills), `userId = ctx.turn.run.user?.id`. Call `caps.runtime({ orgId, userId })`.
 - For each **ready** connection, reuse or create an `@tanstack/ai-mcp` client: `createMCPClient({ transport: { type: "http", url, fetch, authProvider }, toolName: (t) => conn.exposedName(t.name), toolFilter: (t) => conn.tier(t) !== "block", needsApproval: (t) => conn.tier(t) === "ask", name: appName })`. These options exist in ai-mcp 1.5.0, so Plugboard needs no fork of TanStack AI. The plugin caches these clients per process under `connectionId:credentialsVersion:policyHash`.
+- After a ready connection lists live, call `conn.noteTools(defs)` so the tool cache stays current.
 - If connecting or listing a ready connection fails, catch it for that connection only: an auth failure turns it into an auth-required connection; any other error is logged and the connection's cached tools are offered as stubs that fail with the upstream error.
 - For each **auth_required** connection, build tools from `cachedTools` with the same naming, filter and approval rules.
 - Wrap every tool's execution. On a core `auth_required` error (or for an auth-required stub), call `ctx.session.authRequired({ connector: slug, url: connectUrl })`, which publishes `harness.auth_required` so the host can show a connect prompt, then throw the harness `AuthRequiredError(slug, connectUrl)` so the tool fails with that message. v1 does not pause the run: the user connects and sends the message again. Call `onToolCall` (§4) after every call.

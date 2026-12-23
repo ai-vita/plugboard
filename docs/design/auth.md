@@ -23,8 +23,8 @@ The MCP TypeScript SDK v2 (`@modelcontextprotocol/client` 2.6.0) does the protoc
 2. If the query has `error` (for example `access_denied`) and no `code` → that error as the code.
 3. Call `getContext(req)` again. Unless `userId` and `orgId` equal the cookie's → `context_mismatch`: the tenant is fixed when the flow starts and the callback cannot change it. Check the connect action again → `forbidden` if it is no longer allowed.
 4. Call the SDK's `auth()` with `authorizationCode`, the `iss` query parameter, and the cookie's PKCE verifier and discovery state. The issuer the SDK resolves must equal the cookie's `issuer` → otherwise `issuer_mismatch`.
-5. In one compare-and-swap update: save the tokens and `secrets.client` (§1.2), set `status: active`, `auth_type: oauth`, `expires_at`, `account_label` (§1.5), and increment `credentials_version`.
-6. List tools and update the tool cache ([connections.md](connections.md) §2). A failure is logged and does not fail the callback.
+5. In one compare-and-swap update: save the tokens and `secrets.client` (the cookie's client, §1.2), set `status: active`, `auth_type: oauth`, `expires_at`, `account_label` (§1.5), and increment `credentials_version`. On a version mismatch (runs may be refreshing the old tokens), re-read and retry: the callback's credentials always replace the stored ones, and a concurrent runtime `saveTokens` then finds different tokens and drops its own (§3.3).
+6. List tools and update the tool cache with `updateToolCache` ([connections.md](connections.md) §2). A failure is logged and does not fail the callback.
 7. Delete the cookie and redirect with `plugboard=connected`.
 
 ### 1.2 Client identity
@@ -36,7 +36,7 @@ At connect, the provider chooses the OAuth client in the order of MCP spec 2026-
 3. **Dynamic client registration** (deprecated by the spec): when the server has a `registration_endpoint`. If the connection's stored `secrets.client` is a DCR client for the same issuer, reuse it. Otherwise register with `application_type: "web"`; the SDK calls `saveClientInformation`, and the provider keeps the result in the flow cookie, not in the row, so an abandoned re-connect cannot replace the client that the existing refresh token is bound to. Registrations are never shared between connections or organizations.
 4. **None possible:** fail with `client_registration_required { issuer }`. The UI asks the admin for a client ID and secret and calls `PUT /connectors/:id/client` with `{ issuer, clientId, clientSecret? }`, stored encrypted in `pb_connector.client`.
 
-The callback stores the client actually used in `secrets.client` (`kind`, `issuer`, `client_id`, `client_secret`). At runtime the provider uses exactly that client, never the order above, so adding a pre-registered client later does not break existing connections. A new client takes effect when the user connects again.
+Whatever the choice, the flow cookie records the chosen client (`kind`, `issuer`, `client_id`, and `client_secret` only for a new DCR registration; a pre-registered secret is read again from config or `pb_connector.client` at the callback). The callback uses exactly that client, so a client change during the 10-minute flow cannot mix clients, and stores it in `secrets.client`. At runtime the provider uses exactly that client, never the order above, so adding a pre-registered client later does not break existing connections. A new client takes effect when the user connects again.
 
 `GET /oauth/client.json` (public) serves, with `Content-Type: application/json` and `Cache-Control: public, max-age=3600`:
 
@@ -57,7 +57,7 @@ The callback stores the client actually used in `secrets.client` (`kind`, `issue
 Pending flow state lives in a cookie, not a table, so multiple instances and serverless work without shared state, and the flow is bound to the browser that started it: someone who obtains the authorization URL cannot attach their own account.
 
 - Name: `pb_oauth_<state>`, where `state` is 32 random bytes, base64url. The provider's `state()` returns it.
-- Value: encrypted (§3.1, AAD `oauth-flow:<state>`) JSON `{ v: 1, verifier, discovery, client, connectorId, connectionId, orgId, userId, scope, returnTo, issuer, exp }`. `discovery` is what the SDK passes to `saveDiscoveryState`; `client` is a new DCR registration, if any (§1.2).
+- Value: encrypted (§3.1, AAD `oauth-flow:<state>`) JSON `{ v: 1, verifier, discovery: { authorizationServerUrl, resourceMetadataUrl }, client, connectorId, connectionId, orgId, userId, scope, returnTo, issuer, exp }`. Only the two URLs of the SDK's discovery state go in the cookie, never the full metadata (several KB for some servers); at the callback the SDK fetches the metadata again and still checks the issuer. `client` is the chosen client (§1.2).
 - Attributes: `HttpOnly; SameSite=Lax; Path=${basePath}/oauth; Max-Age=600`, plus `Secure` when `baseURL` is https. A value over 3,800 bytes fails the connect with `upstream_error` rather than producing a cookie browsers drop.
 
 ### 1.4 Provider modes
@@ -66,15 +66,16 @@ Pending flow state lives in a cookie, not a table, so multiple instances and ser
 |---|---|---|
 | `redirectUrl` | `${baseURL}${basePath}/oauth/callback` | same |
 | `clientMetadataUrl` | set only when CIMD is chosen (§1.2) | set only when the recorded client is `cimd` |
-| `clientInformation()` | the chosen client (§1.2) | the recorded `secrets.client` |
-| `saveClientInformation()` | keeps a DCR result in the flow cookie | never reached: runtime does not register clients |
+| `clientMetadata` | the CIMD document's fields (§1.2) plus `application_type: "web"` | same |
+| `clientInformation()` | the cookie's client (§1.2), issuer-stamped | the recorded `secrets.client`, issuer-stamped, so the SDK never needs to save it |
+| `saveClientInformation()` | updates the cookie's client (DCR result or issuer stamp) | never reached: runtime does not register clients |
 | `state()` | the flow's `state` | – |
 | `saveCodeVerifier()` / `codeVerifier()` | cookie | – |
-| `saveDiscoveryState()` / `discoveryState()` | cookie | cached per process, per connection |
+| `saveDiscoveryState()` / `discoveryState()` | the two URLs in the cookie; the full state in memory for the current request | cached per process, per connection |
 | `tokens()` | – | latest tokens from the store (waits for an in-process refresh, §3.3) |
 | `saveTokens()` | at the callback, written with the rest of step 5 | compare-and-swap (§3.3) |
 | `redirectToAuthorization()` | records the URL | throws `auth_required { reason: needs_reauth }` |
-| `invalidateCredentials(scope)` | – | `tokens`/`all`: §3.3; `client`: set `needs_reauth`; `discovery`: clear the cached discovery state; `verifier`: nothing |
+| `invalidateCredentials(scope)` | – | `tokens`/`all`: §3.3; `client`: set `needs_reauth` and throw `auth_required { needs_reauth }`; `discovery`: clear the cached discovery state; `verifier`: nothing |
 
 ### 1.5 Account label
 
@@ -99,7 +100,7 @@ At runtime the connection's checked fetch adds the headers, only to requests to 
 - Every call passes an AAD naming the purpose and the row, so an envelope cannot be moved between purposes or rows: `connection-secrets:<connectionId>`, `connector-client:<connectorId>`, `oauth-flow:<state>`.
 - `config.secret` as an array: the first secret encrypts; all secrets decrypt, chosen by `kid`. Rotation: put the new secret first, keep the old one until every row has been rewritten (any update re-encrypts), then drop it. A rotation script is later work.
 - Same envelope idea as Vita's `@vita/integrations/encryption.ts` (versioned AES-256-GCM), but keys are derived, not raw.
-- Logs and errors never contain decrypted values. `redact(url)` removes query parameters and userinfo from URLs before they are logged or returned.
+- Logs and errors never contain decrypted values. `redact(url)` from `checked-fetch.ts` ([security.md](security.md) §2) removes query parameters and userinfo from URLs before they are logged or returned.
 
 ### 3.2 Refresh
 
@@ -111,6 +112,6 @@ Many vendors rotate single-use refresh tokens; two processes refreshing the same
 
 - **Saving.** `saveTokens(newTokens)` writes with compare-and-swap on the `version` the provider read. On a mismatch, re-read the row: if its stored tokens deep-equal the tokens this provider started from, nothing else refreshed, so retry the write with the new version; otherwise another process refreshed first, so keep the stored tokens and drop ours.
 - **One refresh per process.** The runtime provider keeps a per-connection promise while a refresh is running: `tokens()` and other requests for that connection wait for it and then read the stored result.
-- **Invalidation.** `invalidateCredentials("tokens" | "all")` never deletes. It re-reads the row and compares tokens, not versions: if the stored tokens differ from the ones the failing request used, another process already refreshed and the request is retried once with them; if they are the same, set `status: needs_reauth` and the call fails with `auth_required { reason: needs_reauth }`.
+- **Invalidation.** `invalidateCredentials("tokens" | "all")` never deletes. It re-reads the row and compares tokens, not versions: if the stored tokens differ from the ones the failing request used, another process already refreshed and the request is retried once with them; if they are the same, set `status: needs_reauth` and throw `auth_required { reason: needs_reauth }` from `invalidateCredentials` itself. It must throw rather than return: after it returns, the SDK retries with `tokens()`, which would refresh again with the dead token and surface a raw `OAuthError` instead of `auth_required`.
 
 Required test: two `plugboard()` instances (separate in-process state) sharing one store, refreshing one connection at the same time against the fixture server with rotating refresh tokens, leave the connection active with the newest tokens. A label rename during a refresh keeps the new tokens.

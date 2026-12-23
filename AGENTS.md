@@ -25,7 +25,7 @@ Guidance for coding agents and humans. Read this file, then [`docs/design/README
 ## Code
 
 - TypeScript strict, ESM, Node 22+. The core (`packages/plugboard/src/core`) must not import TanStack, React or Drizzle.
-- Every module fills only its own file under `src/core/modules/` (contracts.md §5); never edit another module's file to add yours.
+- Every issue fills only the files it owns (contracts.md §5). A one-line call-site change in a file owned by an already merged blocker is fine; anything larger goes in a file of your own.
 - Tests next to the code (`*.test.ts`). Use `@plugboard/fixtures` for MCP and OAuth servers; tests set `dangerouslyAllowPrivateNetwork: true`.
 - Anything that needs real vendor accounts, a real model key or a human client goes in `docs/manual-verification.md` and the `needs-owner` issue, not in CI.
 - Licensing ([`references.md`](docs/design/references.md) §2): never copy code or data from Kortix CompanyOS or Open Connector newer than v1.9.4, or from Coral's `ee/`. Vendored files keep their notice and are listed in `THIRD_PARTY_NOTICES.md`.

@@ -19,7 +19,7 @@ Every request to a URL from a catalog entry, registry result, admin input, OAuth
 From Executor (https://github.com/UsefulSoftwareCo/executor at commit `ae95dcc`, MIT, © 2026 Rhys Sullivan), copied into `packages/plugboard/src/vendor/executor/` with the license notice, a header naming the source path, commit and changes, and an entry in `THIRD_PARTY_NOTICES.md`:
 
 - `packages/utils/src/safe-dns.ts` (adapt imports);
-- the pure functions of `packages/utils/src/url-policy.ts` (drop Effect `Schema` and `Config`; keep `ipaddr.js`), including URL-secret redaction;
+- the pure functions of `packages/utils/src/url-policy.ts` (drop Effect `Schema` and `Config`; keep `ipaddr.js`), including URL-secret redaction, exposed as `redact(url)`;
 - `packages/mcp/src/implementation/suggestions.ts` (nearest tool name, verbatim; vendored by the gateway issue, [gateway.md](gateway.md) §5).
 
 `packages/utils/src/safe-fetch.ts` is read as the wiring recipe and rewritten, not copied. `WWW-Authenticate` parsing uses the MCP SDK's own `extractWWWAuthenticateParams`, so Executor's parser is not vendored.

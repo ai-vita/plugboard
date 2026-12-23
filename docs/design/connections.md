@@ -19,7 +19,7 @@ A connector's `sharing` (`shared`, `personal`, `both`) limits which scopes may e
 
 `pb_connector.tools` caches the connector's tool list: `{ tools: ToolDef[], fetchedAt }`. It is a listing cache, not schema pinning ([later.md](later.md) §1).
 
-- Every successful `tools/list` through any connection of the connector replaces it when the list differs from the cache (compared after sorting by name), so repeated listings do not rewrite the row: after connect, in runtime discovery, in the gateway and in `GET /connectors/:id/tools?refresh=1`.
+- `updateToolCache(store, orgId, connectorId, tools)` is the only writer. Every successful `tools/list` through any connection of the connector replaces the cache when the list differs from it (compared after sorting by name), so repeated listings do not rewrite the row: after connect, in runtime discovery, in the gateway and in `GET /connectors/:id/tools?refresh=1`.
 - It is read when the caller has no usable connection (§1 steps 3 and 4) and by the policy UI.
 - `GET /connectors/:id/tools` returns the cache with each tool's effective tier (§3). With `refresh=1`, it lists live through the caller's resolved connection first.
 

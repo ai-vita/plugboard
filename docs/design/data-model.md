@@ -44,7 +44,7 @@ One set of credentials for a connector: the organization's shared connection, or
 | `expires_at` | timestamp, null | access-token expiry, for display |
 | `account_label` | varchar(255), null | [auth.md](auth.md) §1.5 |
 | `version` | int | default 0; incremented by every update; compare-and-swap for tokens ([auth.md](auth.md) §3.3) |
-| `credentials_version` | int | default 0; incremented when credentials change by connect, disconnect or new header values, not by token refresh; part of the client cache key ([runtime.md](runtime.md) §1) |
+| `credentials_version` | int | default 0; incremented when credentials change by connect or new header values, not by token refresh (disconnect deletes the row; a later connect creates a new row with a new id); part of the client cache key ([runtime.md](runtime.md) §1) |
 | `created_by` | varchar(255) | |
 
 ## 3. `pb_skill`

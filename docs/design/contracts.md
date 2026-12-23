@@ -221,15 +221,25 @@ interface Route {
 }
 ```
 
-`ModuleDeps` gives a module the resolved config, store, crypto, checked fetch, catalog and `authorize` helper. The full route list is in [http-api.md](http-api.md) §1; the contracts issue writes it as a typed table (method, path, auth, action, `caps.api` name, request and response zod schemas) that modules implement.
+`ModuleDeps` gives a module the resolved config (with `skillFiles` always resolved), store, crypto, checked fetch, catalog, runtime and the `authorize` helper. Routes with `auth: "token"` receive `ctx: null` and call `resolveGatewayContext(req)` ([gateway.md](gateway.md) §2). The full route list is in [http-api.md](http-api.md) §1; the contracts issue writes it as a typed table (method, path, auth, action, `caps.api` name, request and response zod schemas) that modules implement.
 
-To keep parallel issues out of each other's files, the contracts issue creates every file that several issues would otherwise create or edit:
+To keep parallel issues out of each other's files, the contracts issue creates every file that several issues would otherwise create or edit, with final signatures and bodies that throw "not implemented" unless noted. The core wires all of them into `ModuleDeps` and `caps`; later issues replace only the bodies of the files they own.
 
-- One module file per feature under `src/core/modules/`, each exporting `{ routes: [] }`: `catalog.ts`, `registry.ts`, `connectors.ts`, `connections.ts`, `oauth.ts`, `policy.ts`, `skills.ts`, `skill-sources.ts`, `tokens.ts`, `gateway.ts`. The core imports all of them; an issue fills only its own module.
-- `src/core/crypto.ts` and `src/core/checked-fetch.ts` with their final signatures and bodies that throw "not implemented". The core wires them into `ModuleDeps`; their issues replace only the bodies.
+| File | Exports | Owner |
+|---|---|---|
+| `src/core/modules/<name>.ts` for `catalog`, `registry`, `connectors`, `connections`, `oauth`, `policy`, `skills`, `skill-sources`, `tokens`, `gateway` | `{ routes: [] }` | the feature's issue |
+| `src/core/crypto.ts` | `createCrypto(secrets: string[]): { encrypt(plaintext, aad), decrypt(envelope, aad) }` | encryption issue |
+| `src/core/checked-fetch.ts` | `createCheckedFetch({ allowPrivateNetwork }): (input, init & { purpose: "mcp" \| "discovery" \| "metadata" }) => Promise<Response>`, `assertAllowedUrl(url)`, `validateReturnTo(path)`, `redact(url)` | checked-fetch issue |
+| `src/core/catalog.ts` | `loadCatalog(config): CatalogEntry[]` | catalog issue |
+| `src/core/tool-cache.ts` | `updateToolCache(store, orgId, connectorId, tools)` | OAuth connect issue |
+| `src/core/runtime.ts` | `createRuntime(deps)` returning `caps.runtime` and `caps.connect` | runtime issue |
+| `src/core/skill-files.ts` | `dbSkillFiles(store): SkillFiles`, written in full by the contracts issue | contracts issue |
+| `src/core/gateway-context.ts` | `resolveGatewayContext(req, deps)` | access-token issue |
+
+An issue may make a one-line call-site change in a file owned by an issue it is blocked by (already merged), for example calling a header helper from `modules/oauth.ts`; anything larger goes in a file of its own.
 
 ## 6. Utility contracts
 
-- `checkedFetch(input, init): Promise<Response>`: the only `fetch` that touches a user- or server-supplied URL ([security.md](security.md) §1).
-- `encrypt(plaintext, aad) / decrypt(envelope, aad)` ([auth.md](auth.md) §3.1).
+- The checked fetch from `createCheckedFetch` is the only `fetch` that touches a user- or server-supplied URL ([security.md](security.md) §1).
+- `encrypt(plaintext, aad)` and `decrypt(envelope, aad)` from `createCrypto` ([auth.md](auth.md) §3.1).
 - `newId(prefix)`: ids are `${prefix}_${26 chars Crockford base32}` from 16 random bytes; prefixes `con` (connector), `cnx` (connection), `skl` (skill), `pat` (access token).

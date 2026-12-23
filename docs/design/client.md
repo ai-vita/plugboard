@@ -10,7 +10,7 @@
 
 ## 2. UI registry
 
-Components ship as a shadcn registry (`registry/registry.json`, built with `shadcn build` into `registry/public/r/*.json`), installed with `npx shadcn add <url>`, so they become host code and follow the host's styles. Items:
+Components ship as a shadcn registry (`registry/registry.json`, built with `shadcn build` into `registry/public/r/*.json`; the scaffold lists every item below with a placeholder file from the start, so UI issues only replace their own files), installed with `npx shadcn add <url>`, so they become host code and follow the host's styles. Items:
 
 - `plugboard-connector-catalog`: curated list, registry search with an "Unverified" badge, custom URL form.
 - `plugboard-connector-detail`: status of the shared and personal connections, connect and disconnect, API-key form from `headers_required`, client ID form from `client_registration_required`, tool list with a three-tier policy control per tool and a connector default, the gateway Ask setting.
