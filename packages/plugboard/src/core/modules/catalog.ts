@@ -10,7 +10,8 @@ export const catalogModule: Module = {
     catalog: {
       async list(ctx, input) {
         await deps.authorize(ctx, "catalog.read");
-        return { items: searchCatalog(deps.catalog, input?.q) };
+        // Copies: the shared catalog is frozen, and host code may change what it gets back.
+        return { items: searchCatalog(deps.catalog, input?.q).map((e) => structuredClone(e)) };
       },
     },
   }),

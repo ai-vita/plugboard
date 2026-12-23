@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { PlugboardConfig } from "../config.ts";
 import { createMemoryStore } from "../memory-store.ts";
 import { plugboard } from "../plugboard.ts";
@@ -16,6 +16,19 @@ const entry = (id: string, title: string, tags?: string[]): CatalogEntry => ({
   auth: "oauth",
   ...(tags ? { tags } : {}),
 });
+
+// A fixture curated catalog, so these tests do not change when #36 fills catalog.json.
+const { curated } = vi.hoisted(() => ({
+  curated: {
+    id: "curated",
+    title: "Curated",
+    description: "Curated server",
+    url: "https://curated.example/mcp",
+    auth: "none",
+  } as const,
+}));
+vi.mock("../catalog.json", () => ({ default: [curated] }));
+
 const docs = entry("docs", "Docs", ["wiki"]);
 const tracker = entry("tracker", "Tracker");
 
@@ -38,10 +51,12 @@ const get = (path: string, user?: string) =>
     headers: user ? { "x-test-user": user } : {},
   });
 
+const ids = (items: CatalogEntry[]) => items.map((e) => e.id);
+
 describe("caps.api.catalog.list", () => {
-  test("lists the catalog, filtered by q", async () => {
+  test("lists curated then host entries, filtered by q", async () => {
     const c = caps();
-    expect((await c.api.catalog.list(member)).items.map((e) => e.id)).toEqual(["docs", "tracker"]);
+    expect(ids((await c.api.catalog.list(member)).items)).toEqual(["curated", "docs", "tracker"]);
     expect((await c.api.catalog.list(admin, { q: "WIKI" })).items).toEqual([docs]);
   });
 
@@ -51,6 +66,13 @@ describe("caps.api.catalog.list", () => {
       code: "forbidden",
       details: { action: "catalog.read" },
     });
+  });
+
+  test("returns copies the caller may change", async () => {
+    const c = caps();
+    const [first] = (await c.api.catalog.list(member)).items;
+    if (first) first.title = "changed";
+    expect((await c.api.catalog.list(member)).items[0]?.title).toBe("Curated");
   });
 });
 
@@ -63,17 +85,23 @@ describe("GET /catalog", () => {
 
   test("an empty q lists everything", async () => {
     const res = await caps().handler(get("/catalog?q=", "member"));
-    expect((await res.json()).items).toHaveLength(2);
+    expect(ids((await res.json()).items)).toEqual(["curated", "docs", "tracker"]);
   });
 
   test("needs a context", async () => {
     expect((await caps().handler(get("/catalog"))).status).toBe(401);
   });
 
-  test("disable hides curated entries only, not the host's own", async () => {
-    const res = await caps({ catalog: { add: [docs], disable: ["docs"] } }).handler(
-      get("/catalog", "member"),
-    );
-    expect((await res.json()).items).toEqual([docs]);
+  test("serves overrides and leaves out disabled curated entries", async () => {
+    const overridden = await caps({
+      catalog: { override: { curated: { title: "Renamed" } } },
+    }).handler(get("/catalog", "member"));
+    expect((await overridden.json()).items).toEqual([{ ...curated, title: "Renamed" }]);
+
+    const disabled = await caps({
+      catalog: { add: [docs], disable: ["curated", "docs"] },
+    }).handler(get("/catalog", "member"));
+    // disable hides curated entries only; the host leaves its own out of add.
+    expect((await disabled.json()).items).toEqual([docs]);
   });
 });
