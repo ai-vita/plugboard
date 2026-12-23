@@ -20,5 +20,12 @@ export type {
 export { startGitHubFixture } from "./github.ts";
 export type { FixtureTool, McpFixture, McpServerOptions, ToolCall } from "./mcp-server.ts";
 export { defaultTools, startMcpServer } from "./mcp-server.ts";
+export type {
+  RegistryEntry,
+  RegistryFixture,
+  RegistryRequest,
+  RegistryServer,
+} from "./registry.ts";
+export { startRegistryFixture } from "./registry.ts";
 export type { TarEntry } from "./tar.ts";
 export { tar, tarGz } from "./tar.ts";
