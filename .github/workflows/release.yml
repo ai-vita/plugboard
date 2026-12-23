@@ -1,8 +1,9 @@
 name: Release
 
-# Publishes packages/plugboard to npm at the version in its package.json.
-# Run it by hand from the Actions tab, on main only. It needs NPM_TOKEN (an npm
-# granular access token with read and write access) as a secret of the `npm`
+# Stages packages/plugboard on npm at the version in its package.json; a maintainer
+# then approves the staged version with two-factor authentication, which publishes
+# it. Run it by hand from the Actions tab, on main only. It needs NPM_TOKEN (an npm
+# granular access token, which may be stage-only) as a secret of the `npm`
 # environment, which should allow deployments from main only, so no other branch
 # or workflow can read the token.
 # Versioning and changelogs come later with the release issue (#27).
@@ -64,14 +65,25 @@ jobs:
         working-directory: packages/plugboard
         run: pnpm publish --access public --no-git-checks --dry-run
 
-      - name: Publish
+      # npm's staged publishing: the token can only stage, and a maintainer approves the
+      # version with 2FA (npm stage approve <stage-id>, or on npmjs.com). Staging needs
+      # npm 12, which reads the auth that setup-node configured.
+      - name: Stage on npm
         if: ${{ !inputs.dry-run && steps.version.outputs.exists == 'false' }}
         working-directory: packages/plugboard
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          pnpm publish --access public --no-git-checks
-          echo "Published plugboard@${{ steps.version.outputs.version }}." >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          tarball=$(ls "$RUNNER_TEMP"/plugboard-*.tgz)
+          npx --yes npm@12 stage publish "$tarball" --access public | tee "$RUNNER_TEMP/stage.txt"
+          {
+            echo "Staged plugboard@${{ steps.version.outputs.version }}. Approve it with 2FA to publish:"
+            echo '```'
+            cat "$RUNNER_TEMP/stage.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Warn when the version is already on npm
         if: ${{ !inputs.dry-run && steps.version.outputs.exists == 'true' }}
