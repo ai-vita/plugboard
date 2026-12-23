@@ -17,6 +17,7 @@ import type { Api } from "../api.ts";
 import { validateReturnTo } from "../checked-fetch.ts";
 import { aad, encryptJson } from "../encrypted.ts";
 import { isPlugboardError, PlugboardError } from "../errors.ts";
+import { connectWithHeaders } from "../headers.ts";
 import type { Module, ModuleDeps, Route } from "../module.ts";
 import { accountLabel } from "../oauth/account-label.ts";
 import {
@@ -220,10 +221,7 @@ async function connect(
   } catch (error) {
     if (!isUnauthorized(error)) throw toUpstreamError(error);
     if (connector.headers && connector.headers.length > 0) {
-      // API-key headers (auth.md §2) are #15; until then the UI asks for them.
-      throw new PlugboardError("headers_required", "This server needs API-key headers", {
-        headers: connector.headers,
-      });
+      return connectWithHeaders(deps, connector, connection, input.headerValues);
     }
     return startOAuth(deps, ctx, connector, connection, scope, returnTo, challenge);
   }
