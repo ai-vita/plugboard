@@ -371,10 +371,25 @@ describe("useConnect", () => {
     expect(result.current.result).toBeNull();
   });
 
-  test("an explicit returnTo wins", async () => {
+  test("an explicit returnTo wins and only the route's fields are sent", async () => {
     const { result } = renderHook(() => useConnect(), { wrapper });
-    await act(() => result.current.connect("con_1", { scope: "personal", returnTo: "/done" }));
-    expect(api.callsOf("connections.connect")[0]?.body).toMatchObject({ returnTo: "/done" });
+    const options = { scope: "personal" as const, returnTo: "/done", label: "from a wider object" };
+    await act(() => result.current.connect("con_1", options));
+    expect(api.callsOf("connections.connect")[0]?.body).toEqual({
+      scope: "personal",
+      returnTo: "/done",
+    });
+  });
+
+  test("a new connect clears the previous result", async () => {
+    window.history.replaceState(null, "", "/settings?plugboard=error&code=access_denied");
+    api.on({
+      "connections.connect": () => ({ status: "redirect", url: "https://auth.example.com/a" }),
+    });
+    const { result } = renderHook(() => useConnect(), { wrapper });
+    await waitFor(() => expect(result.current.result?.status).toBe("error"));
+    await act(() => result.current.connect("con_1", { scope: "personal" }));
+    expect(result.current.result).toBeNull();
   });
 
   test("refuses a redirect URL that is not http(s)", async () => {

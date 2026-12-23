@@ -166,7 +166,8 @@ export interface UseConnect extends MutationState {
   connect(id: string, options: ConnectOptions): Promise<z.infer<typeof s.connectOutput>>;
   /**
    * The outcome of the last connect: set by `connect` when it finished without a redirect, or
-   * read from the callback's query parameters when the browser comes back.
+   * read from the callback's query parameters when the browser comes back. A new `connect`
+   * clears it.
    */
   result: ConnectResult | null;
   clearResult(): void;
@@ -189,7 +190,13 @@ export function useConnect(): UseConnect {
   const connect = useCallback(
     (id: string, options: ConnectOptions) =>
       run(async () => {
-        const body = { ...options, returnTo: options.returnTo ?? currentPath() };
+        connectReturn.set(null);
+        // Only the route's fields: its body schema is strict, and options may be a wider object.
+        const body = {
+          scope: options.scope,
+          headerValues: options.headerValues,
+          returnTo: options.returnTo ?? currentPath(),
+        };
         const res = await client.request<z.infer<typeof s.connectOutput>>(
           "POST",
           routePath("/connectors/:id/connect", { id }),
