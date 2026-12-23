@@ -34,7 +34,10 @@ export interface McpServerOptions {
    *   challenge on 401.
    */
   auth: "none" | "headers" | "oauth";
-  /** Replaces `defaultTools`. Spread `defaultTools` to add to them. */
+  /**
+   * Replaces `defaultTools`. Spread `defaultTools` to add to them. The array is read on every
+   * request, so a test can push to or splice it to change a running server's tools.
+   */
   tools?: FixtureTool[];
   /** Header checked in `headers` mode. Default `X-API-Key`. */
   headerName?: string;
