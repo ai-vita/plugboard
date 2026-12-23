@@ -4,6 +4,7 @@ import { memoryPersistence } from "@tanstack/ai-persistence";
 
 import { getAuth } from "./auth";
 import { createModel } from "./model";
+import { activeOrganization } from "./org";
 
 export type ExampleUser = { id: string; name: string; tenantId?: string };
 
@@ -18,12 +19,14 @@ function createHandler() {
     persistence: memoryPersistence(),
     access: {
       // The run's user is the signed-in user; its tenant is the active organization, which is
-      // what the Plugboard harness plugin reads as `ctx.turn.run.tenantId` (runtime.md §2).
+      // what the Plugboard harness plugin reads as `ctx.turn.run.tenantId` (runtime.md §2). Chat
+      // runs in an organization, so a user without one (or no longer a member) is refused.
       getUser: async ({ request }) => {
         const session = await getAuth().api.getSession({ headers: request.headers });
         if (!session) return null;
-        const tenantId = session.session.activeOrganizationId ?? undefined;
-        return { id: session.user.id, name: session.user.name, ...(tenantId && { tenantId }) };
+        const org = await activeOrganization(session);
+        if (!org) return null;
+        return { id: session.user.id, name: session.user.name, tenantId: org.id };
       },
       rules: membersOnly(),
       // The model key belongs to the server, not to each user.

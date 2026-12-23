@@ -1,17 +1,14 @@
-import { headers } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { NavLinks } from "@/components/nav-links";
 import { SignOutButton } from "@/components/sign-out-button";
-import { getAuth } from "@/lib/auth";
+import { activeOrganization } from "@/lib/org";
 import { requireSession } from "@/lib/session";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await requireSession();
-  const activeOrg = session.session.activeOrganizationId
-    ? await getAuth().api.getFullOrganization({ headers: await headers() })
-    : null;
+  const activeOrg = await activeOrganization(session);
 
   return (
     <div className="flex min-h-screen flex-col">
