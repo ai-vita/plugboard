@@ -114,7 +114,7 @@ Every operation names an action. The default rules:
 | `skill.personal.manage` | admin, member; own skills only | skill |
 | `token.manage` | admin, member; own tokens only | token |
 
-"Own only" is enforced by Plugboard whatever `authorize` returns: a member can never act on another user's personal connection, personal skill or token. `authorize(ctx, action, resource)`, when given, replaces the role check for everything else.
+"Own only" is enforced by Plugboard whatever `authorize` returns: no caller, admin included, can act on another user's personal connection, personal skill or token (removing a departed member's rows is `caps.api.purge`, §7). A scoped action must also match its resource: `connection.personal.manage` and `skill.personal.manage` only on personal rows, `connection.shared.manage` and `skill.org.manage` only on shared or organization rows. `authorize(ctx, action, resource)`, when given, replaces the role check for everything else; only `true` allows. The helper is `createAuthorize` in `src/core/permissions.ts`, given to modules as `deps.authorize`.
 
 ## 6. Storage
 
