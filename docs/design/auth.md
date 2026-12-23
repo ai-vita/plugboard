@@ -75,7 +75,7 @@ Pending flow state lives in a cookie, not a table, so multiple instances and ser
 | `tokens()` | – | latest tokens from the store (waits for an in-process refresh, §3.3) |
 | `saveTokens()` | at the callback, written with the rest of step 5 | compare-and-swap (§3.3) |
 | `redirectToAuthorization()` | records the URL | throws `auth_required { reason: needs_reauth }` |
-| `invalidateCredentials(scope)` | – | `tokens`/`all`: §3.3; `client`: set `needs_reauth` and throw `auth_required { needs_reauth }`; `discovery`: clear the cached discovery state; `verifier`: nothing |
+| `invalidateCredentials(scope)` | throws, so the SDK never retries the code exchange with the same single-use code | `tokens`/`all`: §3.3; `client`: set `needs_reauth` and throw `auth_required { needs_reauth }`; `discovery`: clear the cached discovery state; `verifier`: nothing |
 
 ### 1.5 Account label
 

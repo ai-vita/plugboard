@@ -426,6 +426,18 @@ describe("GET /oauth/callback failures", () => {
     expect((await shared(s)).secrets).toBeNull();
   });
 
+  test("a code the token endpoint refuses is upstream_error after exactly one exchange", async () => {
+    const s = await setup({ auth: "oauth" });
+    const code = await errorCode(s, await startConnect(s), "admin", (u) =>
+      u.searchParams.set("code", "code_bogus"),
+    );
+    expect(code).toBe("upstream_error");
+    const exchanges = s.authServer?.tokenRequests.filter(
+      (r) => r.grantType === "authorization_code",
+    );
+    expect(exchanges).toEqual([expect.objectContaining({ error: "invalid_grant" })]);
+  });
+
   test("a connector deleted during the flow is not_found", async () => {
     const s = await setup({ auth: "oauth" });
     const flow = await startConnect(s);

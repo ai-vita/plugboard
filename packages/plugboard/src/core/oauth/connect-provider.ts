@@ -14,6 +14,14 @@ import type { ResolvedConfig } from "../config.ts";
 import { callbackUrl, clientMetadata } from "./client-identity.ts";
 import type { FlowClient } from "./flow-cookie.ts";
 
+/**
+ * Thrown by `invalidateCredentials` in connect mode: the SDK's `auth()` would otherwise retry the
+ * code exchange with the same authorization code after `invalid_grant` or `invalid_client`.
+ */
+export class ConnectFlowFailed extends Error {
+  override readonly name = "ConnectFlowFailed";
+}
+
 export interface ConnectProviderInit {
   config: ResolvedConfig;
   kind: FlowClient["kind"];
@@ -110,6 +118,14 @@ export class ConnectModeProvider implements OAuthClientProvider {
   codeVerifier(): string {
     if (this.verifier === undefined) throw new Error("No PKCE verifier for this flow");
     return this.verifier;
+  }
+
+  /**
+   * A connect flow has nothing to invalidate and must not retry: an authorization code is single
+   * use, and posting it again can look like an attack to the authorization server.
+   */
+  invalidateCredentials(scope: string): never {
+    throw new ConnectFlowFailed(`The OAuth flow failed (the SDK asked to invalidate ${scope})`);
   }
 
   saveDiscoveryState(state: OAuthDiscoveryState): void {
