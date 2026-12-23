@@ -165,6 +165,9 @@ export async function startGitHubFixture(options: {
           if (dirs.has(dir)) continue;
           dirs.add(dir);
           entries.push({ ...entry, path: dir });
+        } else if (entry.type === "link" && entry.target) {
+          // A hard link names another member of the archive, so it carries the top directory too.
+          entries.push({ ...entry, path, target: `${top}/${entry.target}` });
         } else {
           entries.push({ ...entry, path });
         }

@@ -147,7 +147,7 @@ describe("startGitHubFixture", () => {
     expect(entries).toContain(`- ${top}/../escape.md`);
     expect(entries).toContain("- /etc/absolute.md");
     expect(entries).toContain(`l ${top}/link -> /etc/passwd`);
-    expect(entries).toContain(`h ${top}/hard link to SKILL.md`);
+    expect(entries).toContain(`h ${top}/hard link to ${top}/SKILL.md`);
     expect(entries).toContain(`- ${top}/big.bin`);
   });
 });
