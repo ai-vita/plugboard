@@ -3,6 +3,7 @@
 // and the gateway all go through it, so every request uses the checked fetch.
 
 import {
+  type AuthProvider,
   Client,
   type FetchLike,
   type OAuthClientProvider,
@@ -27,8 +28,8 @@ export interface UpstreamCredentials {
    * origin equals the connector URL's origin (security.md §1).
    */
   headers?: Record<string, string>;
-  /** An OAuth provider, for example the runtime-mode provider (auth.md §1.4). */
-  authProvider?: OAuthClientProvider;
+  /** An auth provider, for example the runtime-mode one (auth.md §1.4). */
+  authProvider?: OAuthClientProvider | AuthProvider;
 }
 
 export interface ConnectUpstreamOptions {

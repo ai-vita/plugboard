@@ -20,7 +20,7 @@ interface RuntimeConnection {
   transport?: {                       // when state = "ready"
     url: string;
     fetch: typeof fetch;              // checked fetch, adds API-key headers when auth_type = headers
-    authProvider?: OAuthClientProvider; // runtime-mode provider (auth.md §1.4) when auth_type = oauth
+    authProvider?: AuthProvider;      // the SDK's AuthProvider from createRuntimeOAuth (auth.md §1.4) when auth_type = oauth
   };
   cachedTools: ToolDef[];             // from connections.md §2
   tier(tool: ToolDef): Tier;          // resolveTier with this connector's policy
@@ -42,7 +42,7 @@ interface RuntimeConnection {
 One harness session can be advanced by different members (a Vita task thread), so the plugin resolves everything per turn, never per session. It is a plugin with `lifetime: "turn"`: the harness runs its `setup(ctx)` for each turn, with `ctx.turn` set.
 
 - `orgId = ctx.turn.run.tenantId` (no tenant → no tools, no skills), `userId = ctx.turn.run.user?.id`. Call `caps.runtime({ orgId, userId })`.
-- For each **ready** connection, reuse or create an `@tanstack/ai-mcp` client: `createMCPClient({ transport: { type: "http", url, fetch, authProvider }, toolName: (t) => conn.exposedName(t.name), toolFilter: (t) => conn.tier(t) !== "block", needsApproval: (t) => conn.tier(t) === "ask", name: appName })`. These options exist in ai-mcp 1.5.0, so Plugboard needs no fork of TanStack AI. The plugin caches these clients per process under `connectionId:credentialsVersion:policyHash`.
+- For each **ready** connection, reuse or create an `@tanstack/ai-mcp` client: `createMCPClient({ transport, toolName: (t) => conn.exposedName(t.name), toolFilter: (t) => conn.tier(t) !== "block", needsApproval: (t) => conn.tier(t) === "ask", name: appName })`. Here `transport` is `new StreamableHTTPClientTransport(url, { fetch, authProvider })`: ai-mcp accepts a ready transport, and its own `{ type: "http" }` config is typed for an `OAuthClientProvider` only, while the runtime gives the SDK's `AuthProvider` (auth.md §1.4). These options exist in ai-mcp 1.5.0, so Plugboard needs no fork of TanStack AI. The plugin caches these clients per process under `connectionId:credentialsVersion:policyHash`.
 - After a ready connection lists live, call `conn.noteTools(defs)` so the tool cache stays current.
 - If connecting or listing a ready connection fails, catch it for that connection only: an auth failure turns it into an auth-required connection; any other error is logged and the connection's cached tools are offered as stubs that fail with the upstream error.
 - For each **auth_required** connection, build tools from `cachedTools` with the same naming, filter and approval rules.

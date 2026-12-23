@@ -110,6 +110,8 @@ interface Instance {
   fetch: CheckedFetch;
   /** Answered GET requests to the MCP endpoint (the client's event stream). */
   streams: number;
+  /** 401 answers from the MCP endpoint. */
+  unauthorized: number;
 }
 
 /** What one `plugboard()` instance holds: its own runtime OAuth state over the shared store. */
@@ -120,9 +122,13 @@ function instance(s: Setup, wrapFetch?: (base: CheckedFetch) => CheckedFetch): I
   const i: Instance = {
     oauth: createRuntimeOAuth({ config, store: s.store, crypto }),
     streams: 0,
+    unauthorized: 0,
     fetch: async (input, init) => {
       const response = await wrapped(input, init);
-      if ((init?.method ?? "GET") === "GET" && String(input) === s.mcp.mcpUrl) i.streams++;
+      if (String(input) === s.mcp.mcpUrl) {
+        if ((init?.method ?? "GET") === "GET") i.streams++;
+        if (response.status === 401) i.unauthorized++;
+      }
       return response;
     },
   };
@@ -281,16 +287,14 @@ describe("runtime-mode provider", () => {
     };
     const one = toolNames(c1);
     const two = toolNames(c2);
-    await vi.waitFor(() => expect(refreshes(s).length).toBeGreaterThan(0));
-    // While one refresh runs, no other request of this process sends a refresh.
-    await new Promise((r) => setTimeout(r, 100));
-    expect(refreshes(s)).toHaveLength(1);
+    // Both requests failed with the old token while one refresh is held.
+    await vi.waitFor(() => expect(i.unauthorized).toBe(2));
+    await vi.waitFor(() => expect(refreshes(s)).toHaveLength(1));
     held.open();
     expect(await one).toContain("notes.search");
     expect(await two).toContain("notes.search");
-    // The request that had already failed with the old token refreshes again afterwards, with
-    // the stored refresh token, so nothing is refused.
-    expect(refreshes(s).map((r) => r.error)).toEqual([undefined, undefined]);
+    // The second request waited, then retried with the stored token instead of refreshing.
+    expect(refreshes(s).map((r) => r.error)).toEqual([undefined]);
     expect((await row(s)).status).toBe("active");
   });
 
@@ -362,6 +366,34 @@ describe("runtime-mode provider", () => {
     expect(refreshes(s).map((r) => r.clientId)).toEqual([dcrClientId]);
   });
 
+  test("a rotated pre-registered client secret is used at refresh", async () => {
+    const s = await setup({ preregistered: [{ clientId: "pre_1", clientSecret: "old-secret" }] });
+    const setClient = (clientSecret: string) =>
+      s.store.connectors.update("org_a", s.connector.id, {
+        client: encryptJson<ConnectorClient>(
+          crypto,
+          { issuer: s.authServer.issuer, clientId: "pre_1", clientSecret },
+          aad.connectorClient(s.connector.id),
+        ),
+      });
+    await setClient("old-secret");
+    const connected = await connect(s);
+    expect(secretsOf(connected).client).toMatchObject({
+      kind: "preregistered",
+      client_id: "pre_1",
+    });
+
+    const registered = s.authServer.clients.get("pre_1");
+    if (!registered) throw new Error("no pre-registered client");
+    registered.clientSecret = "new-secret";
+    await setClient("new-secret");
+
+    const c = await client(s, instance(s), connected);
+    s.authServer.expireAccessTokens();
+    expect(await toolNames(c)).toContain("notes.search");
+    expect(refreshes(s).map((r) => [r.clientId, r.error])).toEqual([["pre_1", undefined]]);
+  });
+
   test("without a refresh token an expired connection needs re-authorization", async () => {
     const s = await setup({ issueRefreshTokens: false });
     const connected = await connect(s);
@@ -374,7 +406,7 @@ describe("runtime-mode provider", () => {
     expect(refreshes(s)).toHaveLength(0);
   });
 
-  test("a refresh that fails for another reason answers auth_required but keeps the grant", async () => {
+  test("a refresh that fails with a server error answers upstream_error and keeps the grant", async () => {
     const s = await setup();
     const connected = await connect(s);
     const c = await client(s, instance(s), connected);
@@ -385,7 +417,7 @@ describe("runtime-mode provider", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const error = await failure(c.listTools());
-    expect(isAuthRequired(error)).toBe(true);
+    expect(error.code).toBe("upstream_error");
     const after = await row(s);
     expect(after.status).toBe("active");
     expect(secretsOf(after)).toEqual(secretsOf(connected));
@@ -461,11 +493,11 @@ describe("runtime-mode provider", () => {
     await toolNames(c);
     expect(metadataRequests).toHaveLength(afterFirst);
 
-    const provider = i.oauth.provider(s.connector, connected);
+    const provider = i.oauth.refreshProvider(s.connector, connected);
     expect(provider.discoveryState()).toBeDefined();
     await provider.invalidateCredentials("discovery");
     expect(provider.discoveryState()).toBeUndefined();
-    expect(i.oauth.provider(s.connector, connected).discoveryState()).toBeUndefined();
+    expect(i.oauth.refreshProvider(s.connector, connected).discoveryState()).toBeUndefined();
   });
 
   test("hands the SDK the recorded client, issuer-stamped, with its auth method", async () => {
@@ -486,7 +518,7 @@ describe("runtime-mode provider", () => {
         aad.connectionSecrets(connected.id),
       ),
     });
-    const provider = instance(s).oauth.provider(s.connector, connected);
+    const provider = instance(s).oauth.refreshProvider(s.connector, connected);
     expect(await provider.clientInformation({ issuer: s.authServer.issuer })).toEqual({
       client_id: "dcr_x",
       client_secret: "x",
@@ -496,7 +528,7 @@ describe("runtime-mode provider", () => {
     expect(provider.clientMetadataUrl).toBeUndefined();
     // Another issuer: only a new connect helps.
     const error = await instance(s)
-      .oauth.provider(s.connector, connected)
+      .oauth.refreshProvider(s.connector, connected)
       .clientInformation({ issuer: "https://other.example.com" })
       .catch((e: unknown) => e);
     expect(isAuthRequired(error)).toBe(true);
@@ -507,42 +539,131 @@ describe("runtime-mode provider", () => {
     const s = await setup();
     const connected = await connect(s);
     const i = instance(s);
-    const provider = i.oauth.provider(s.connector, connected);
     const issuer = { issuer: s.authServer.issuer };
 
-    // The stored tokens changed during the run (a new connect): both calls return, the run ends.
-    await provider.clientInformation(issuer);
+    // The stored tokens changed during the run (a new connect): both calls return, and the SDK's
+    // retry reads the row again.
+    const changed = i.oauth.refreshProvider(s.connector, connected);
+    await changed.clientInformation(issuer);
     const secrets = secretsOf(connected);
+    const newTokens = { ...(secrets.tokens as StoredOAuthTokens), access_token: "new" };
     await s.store.connections.update("org_a", connected.id, {
       secrets: encryptJson<ConnectionSecrets>(
         crypto,
-        { ...secrets, tokens: { ...(secrets.tokens as StoredOAuthTokens), access_token: "new" } },
+        { ...secrets, tokens: newTokens },
         aad.connectionSecrets(connected.id),
       ),
     });
-    await provider.invalidateCredentials("client");
-    await provider.invalidateCredentials("tokens");
+    await changed.invalidateCredentials("client");
+    await changed.invalidateCredentials("tokens");
     expect((await row(s)).status).toBe("active");
-    expect((await i.oauth.provider(s.connector, connected).tokens())?.access_token).toBe("new");
+    await changed.clientInformation(issuer);
+    expect(await changed.tokens()).toEqual(newTokens);
 
     // Unchanged tokens: the client is dead, so the connection needs a new connect.
-    await provider.clientInformation(issuer);
-    const error = await provider.invalidateCredentials("client").catch((e: unknown) => e);
+    const dead = i.oauth.refreshProvider(s.connector, connected);
+    await dead.clientInformation(issuer);
+    const error = await dead.invalidateCredentials("client").catch((e: unknown) => e);
     expect(isAuthRequired(error)).toBe(true);
     expect((await row(s)).status).toBe("needs_reauth");
-    // The run ended, so the next one starts at once, and stops at the dead row.
-    const next = await provider.clientInformation(issuer).catch((e: unknown) => e);
+    // The next refresh stops at the dead row without asking the authorization server.
+    const next = await i.oauth
+      .refreshProvider(s.connector, connected)
+      .clientInformation(issuer)
+      .catch((e: unknown) => e);
     expect(isAuthRequired(next)).toBe(true);
   });
 
-  test("a refresh that never reports back holds other requests only for a bounded time", async () => {
+  test("a pending connection answers not_connected and is left as it is", async () => {
+    const s = await setup();
+    const pending = await s.store.connections.upsertPending({
+      orgId: "org_a",
+      connectorId: s.connector.id,
+      ownerUserId: null,
+      status: "pending",
+      authType: null,
+      secrets: null,
+      expiresAt: null,
+      accountLabel: null,
+      createdBy: "u_admin",
+    });
+    const error = await instance(s)
+      .oauth.refreshProvider(s.connector, pending)
+      .clientInformation({ issuer: s.authServer.issuer })
+      .catch((e: unknown) => e);
+    expect(isAuthRequired(error) && error.details?.reason).toBe("not_connected");
+    expect(await row(s)).toEqual(pending);
+  });
+
+  test("another OAuth error from the token endpoint answers upstream_error and frees the gate", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const i = instance(s, (base) => async (input, init) => {
+      const body = init?.body;
+      if (body instanceof URLSearchParams && body.get("grant_type") === "refresh_token") {
+        return Response.json({ error: "invalid_scope" }, { status: 400 });
+      }
+      return base(input, init);
+    });
+    const c = await client(s, i, connected);
+    s.authServer.expireAccessTokens();
+
+    const error = await failure(c.listTools());
+    expect(error.code).toBe("upstream_error");
+    expect((await row(s)).status).toBe("active");
+    const started = Date.now();
+    await i.oauth.provider(s.connector, connected).token();
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  test("a second invalid_grant after another process saved twice retries with the stored tokens", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    // Plays two other processes: each refresh this instance sends is first beaten by a real
+    // refresh whose tokens are saved to the store, then answered with invalid_grant.
+    const other = instance(s);
+    const i = instance(s, (base) => async (input, init) => {
+      const body = init?.body;
+      if (body instanceof URLSearchParams && body.get("grant_type") === "refresh_token") {
+        const current = secretsOf(await row(s));
+        const won = await base(input, init);
+        const tokens = { ...(await won.json()), issuer: s.authServer.issuer } as StoredOAuthTokens;
+        const latest = await row(s);
+        await s.store.connections.update("org_a", latest.id, {
+          secrets: encryptJson<ConnectionSecrets>(
+            crypto,
+            { ...current, tokens },
+            aad.connectionSecrets(latest.id),
+          ),
+        });
+        return Response.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      return base(input, init);
+    });
+    const c = await client(s, i, connected);
+    s.authServer.expireAccessTokens();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(await toolNames(c)).toContain("notes.search");
+    expect((await row(s)).status).toBe("active");
+    expect(refreshes(s).map((r) => r.error)).toEqual([undefined, undefined]);
+    // The stored tokens are the newest: another instance refreshes with them.
+    s.authServer.expireAccessTokens();
+    expect(await toolNames(await client(s, other, await row(s)))).toContain("notes.search");
+  });
+
+  test("a refresh that hangs holds other requests only for a bounded time", async () => {
     const s = await setup();
     const connected = await connect(s);
     refreshGate.maxHoldMs = 50;
     const i = instance(s);
-    const stuck = i.oauth.provider(s.connector, connected);
-    await stuck.clientInformation({ issuer: s.authServer.issuer }); // takes the gate, never ends
-    const other = i.oauth.provider(s.connector, connected);
-    expect((await other.tokens())?.access_token).toBe(secretsOf(connected).tokens?.access_token);
+    const c = await client(s, i, connected);
+    s.authServer.expireAccessTokens();
+    s.authServer.onTokenRequest = () => new Promise(() => {}); // never answers
+    void c.listTools().catch(() => {});
+    await vi.waitFor(() => expect(refreshes(s)).toHaveLength(1));
+
+    const token = await i.oauth.provider(s.connector, connected).token();
+    expect(token).toBe(secretsOf(connected).tokens?.access_token);
   });
 });
