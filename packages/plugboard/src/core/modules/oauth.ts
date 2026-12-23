@@ -58,7 +58,7 @@ import {
 } from "../upstream.ts";
 
 type ConnectInput = Parameters<Api["connections"]["connect"]>[1];
-type ConnectOutput = z.infer<typeof s.connectOutput>;
+type ConnectOutput = z.infer<typeof s.connectApiOutput>;
 type CallbackQuery = z.infer<typeof s.oauthCallbackQuery>;
 
 /** Attempts at a compare-and-swap write before giving up; each loss means another write won. */
@@ -357,7 +357,7 @@ const connectRoute: Route = {
     if (result.status === "connected") {
       return new Response(JSON.stringify({ status: "connected" }), { headers });
     }
-    if (result.setCookie) headers.append("set-cookie", result.setCookie);
+    headers.append("set-cookie", result.setCookie);
     return new Response(JSON.stringify({ status: "redirect", url: result.url }), { headers });
   },
 };
