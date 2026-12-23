@@ -244,7 +244,15 @@ export const connectBody = z.strictObject({
 });
 export const connectOutput = z.discriminatedUnion("status", [
   z.object({ status: z.literal("connected") }),
-  z.object({ status: z.literal("redirect"), url: z.string() }),
+  z.object({
+    status: z.literal("redirect"),
+    url: z.string(),
+    /**
+     * The flow cookie's `Set-Cookie` value (auth.md §1.3), for host server code that calls
+     * `caps.api.connections.connect` itself. The HTTP route sends it as a header, never in JSON.
+     */
+    setCookie: z.string().optional(),
+  }),
 ]);
 
 export const updateConnectionBody = z.strictObject({

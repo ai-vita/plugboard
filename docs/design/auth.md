@@ -15,17 +15,17 @@ The MCP TypeScript SDK v2 (`@modelcontextprotocol/client` 2.6.0) does the protoc
 3. Detect auth ([catalog.md](catalog.md) §2). For `none`: set `status: active`, `auth_type: none`, increment `credentials_version`; respond `{ status: "connected" }`. For headers: §2.
 4. For OAuth: run discovery with the SDK's helpers to learn the authorization server's `issuer` and capabilities, choose the client identity (§1.2), then call the SDK's `auth()` with a provider in **connect mode** (§1.4). The provider records the authorization URL instead of redirecting.
 5. Check that the authorization URL is https (http only with `dangerouslyAllowPrivateNetwork`), so the browser is never sent to another scheme.
-6. Set the flow cookie (§1.3) and respond `{ status: "redirect", url }`. The client navigates the browser to `url`.
+6. Set the flow cookie (§1.3) and respond `{ status: "redirect", url }`. The client navigates the browser to `url`. `caps.api.connections.connect` also returns the cookie as `setCookie` (the `Set-Cookie` header value), so host server code that starts a flow itself can send it; the HTTP route sends it as a header and never in the JSON body.
 
 `GET /oauth/callback` (public route; the browser arrives from the authorization server). Every outcome is a 303 redirect to the cookie's `returnTo` (or `/` when there is no usable cookie) with `plugboard=connected&connector=<id>` or `plugboard=error&code=<code>[&connector=<id>]`; the codes are listed in [contracts.md](contracts.md) §2.
 
 1. Read and decrypt the cookie named after `state`. Missing, undecryptable or expired → `state_mismatch`.
-2. If the query has `error` (for example `access_denied`) and no `code` → that error as the code.
-3. Call `getContext(req)` again. Unless `userId` and `orgId` equal the cookie's → `context_mismatch`: the tenant is fixed when the flow starts and the callback cannot change it. Check the connect action again → `forbidden` if it is no longer allowed.
+2. If the query has `error` (for example `access_denied`) and no `code` → that error as the code, when it is a plain OAuth error code (`[A-Za-z0-9_.-]`, at most 64 characters); any other value, or neither `error` nor `code`, → `upstream_error`.
+3. Call `getContext(req)` again. Unless `userId` and `orgId` equal the cookie's → `context_mismatch`: the tenant is fixed when the flow starts and the callback cannot change it. Check the connect action again → `forbidden` if it is no longer allowed. A connector deleted during the flow → `not_found`.
 4. Call the SDK's `auth()` with `authorizationCode`, the `iss` query parameter, and the cookie's PKCE verifier and discovery state. The issuer the SDK resolves must equal the cookie's `issuer` → otherwise `issuer_mismatch`.
-5. In one compare-and-swap update: save the tokens and `secrets.client` (the cookie's client, §1.2), set `status: active`, `auth_type: oauth`, `expires_at`, `account_label` (§1.5), and increment `credentials_version`. On a version mismatch (runs may be refreshing the old tokens), re-read and retry: the callback's credentials always replace the stored ones, and a concurrent runtime `saveTokens` then finds different tokens and drops its own (§3.3).
+5. In one compare-and-swap update: save the tokens and `secrets.client` (the cookie's client, §1.2), set `status: active`, `auth_type: oauth`, `expires_at`, `account_label` (§1.5), and increment `credentials_version`. On a version mismatch (runs may be refreshing the old tokens), re-read and retry: the callback's credentials always replace the stored ones, and a concurrent runtime `saveTokens` then finds different tokens and drops its own (§3.3). If the row was deleted during the flow (a disconnect), the callback creates it again with `upsertPending`, because the user has just consented.
 6. List tools and update the tool cache with `updateToolCache` ([connections.md](connections.md) §2). A failure is logged and does not fail the callback.
-7. Delete the cookie and redirect with `plugboard=connected`.
+7. Delete the cookie and redirect with `plugboard=connected`. Every other outcome that had a usable cookie deletes it too: a flow cookie is single use.
 
 ### 1.2 Client identity
 
@@ -79,7 +79,7 @@ Pending flow state lives in a cookie, not a table, so multiple instances and ser
 
 ### 1.5 Account label
 
-Shown next to a connection ("Connected as …"). Taken from the token response, first match: the `email` or `name` claim of an `id_token` (decoded without verification, display only), a `workspace_name` field (Notion), an `account` or `user` string field. Otherwise null. A user can rename it (`PATCH /connectors/:id/connection`).
+Shown next to a connection ("Connected as …"). Taken from the raw token response (the SDK strips fields it does not know, such as `workspace_name`, so the callback reads the response body itself), first match: the `email` or `name` claim of an `id_token` (decoded without verification, display only), a `workspace_name` field (Notion), an `account` or `user` string field. Otherwise null. A user can rename it (`PATCH /connectors/:id/connection`).
 
 ## 2. API-key headers
 

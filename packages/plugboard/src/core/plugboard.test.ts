@@ -744,8 +744,8 @@ describe("plugboard()", () => {
     );
     await expect(c.api.connectors.list(member)).rejects.toThrow(/not implemented yet/);
     // A route without a caps.api function and no module route yet.
-    await expect(c.handler(request("/oauth/client.json"))).rejects.toThrow(
-      /GET \/oauth\/client.json \(module oauth\) is not implemented yet/,
+    await expect(c.handler(request("/mcp", { method: "POST" }))).rejects.toThrow(
+      /POST \/mcp \(module gateway\) is not implemented yet/,
     );
     // The runtime stub (#9) is reached through caps.
     await expect(c.runtime({ orgId: "org_a" })).rejects.toThrow(/createRuntime/);
