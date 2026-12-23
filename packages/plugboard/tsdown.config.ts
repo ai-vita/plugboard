@@ -14,4 +14,7 @@ export default defineConfig({
   dts: true,
   clean: true,
   sourcemap: true,
+  // The hooks use context and state, so frameworks with React Server Components (the example
+  // is Next.js) must treat `plugboard/react` as client code.
+  banner: ({ fileName }) => (/^react\/.*\.mjs$/.test(fileName) ? '"use client";' : undefined),
 });
