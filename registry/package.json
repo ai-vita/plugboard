@@ -1,0 +1,11 @@
+{
+  "name": "@plugboard/registry",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "shadcn build --output public/r"
+  },
+  "devDependencies": {
+    "shadcn": "^4.24.0"
+  }
+}

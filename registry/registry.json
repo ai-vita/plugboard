@@ -1,0 +1,103 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "plugboard",
+  "homepage": "https://github.com/ai-vita/plugboard",
+  "items": [
+    {
+      "name": "plugboard-connector-catalog",
+      "type": "registry:block",
+      "title": "Connector catalog",
+      "description": "Curated connector list, registry search with an Unverified badge, and a custom URL form.",
+      "files": [
+        {
+          "path": "registry/plugboard/plugboard-connector-catalog/plugboard-connector-catalog.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "plugboard-connector-detail",
+      "type": "registry:block",
+      "title": "Connector detail",
+      "description": "Shared and personal connection status, connect and disconnect, API-key and client ID forms, and per-tool policy.",
+      "files": [
+        {
+          "path": "registry/plugboard/plugboard-connector-detail/plugboard-connector-detail.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "plugboard-connect-button",
+      "type": "registry:block",
+      "title": "Connect button",
+      "description": "A button that connects the caller to a connector.",
+      "files": [
+        {
+          "path": "registry/plugboard/plugboard-connect-button/plugboard-connect-button.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "plugboard-skill-list",
+      "type": "registry:block",
+      "title": "Skill list",
+      "description": "Organization and personal skills, with enable, delete and update check.",
+      "files": [
+        {
+          "path": "registry/plugboard/plugboard-skill-list/plugboard-skill-list.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "plugboard-skill-install",
+      "type": "registry:block",
+      "title": "Skill install",
+      "description": "Install a skill from GitHub or from search.",
+      "files": [
+        {
+          "path": "registry/plugboard/plugboard-skill-install/plugboard-skill-install.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "plugboard-skill-upload",
+      "type": "registry:block",
+      "title": "Skill upload",
+      "description": "Upload a skill as a zip.",
+      "files": [
+        {
+          "path": "registry/plugboard/plugboard-skill-upload/plugboard-skill-upload.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "plugboard-skill-editor",
+      "type": "registry:block",
+      "title": "Skill editor",
+      "description": "File tree and text editor for a skill.",
+      "files": [
+        {
+          "path": "registry/plugboard/plugboard-skill-editor/plugboard-skill-editor.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "plugboard-access-tokens",
+      "type": "registry:block",
+      "title": "Access tokens",
+      "description": "List, create and delete personal access tokens for the MCP gateway.",
+      "files": [
+        {
+          "path": "registry/plugboard/plugboard-access-tokens/plugboard-access-tokens.tsx",
+          "type": "registry:component"
+        }
+      ]
+    }
+  ]
+}
