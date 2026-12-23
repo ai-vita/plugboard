@@ -122,6 +122,7 @@ export type OAuthCallbackErrorCode =
   | "context_mismatch"
   | "issuer_mismatch"
   | "forbidden"
+  | "not_found"
   | "access_denied"
   | "upstream_error"
   | (string & {});

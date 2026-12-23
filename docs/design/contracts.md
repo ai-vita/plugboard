@@ -142,7 +142,7 @@ All errors are `PlugboardError` instances with a stable `code`. The HTTP handler
 
 Any other exception (a bug, or a stub that is not implemented yet) propagates out of `caps.handler`, so the host framework logs it and answers 500.
 
-The OAuth callback never answers with JSON: it redirects with `plugboard=error&code=<code>` ([auth.md](auth.md) §1.1). Its codes are `state_mismatch`, `context_mismatch`, `issuer_mismatch`, `forbidden`, `access_denied` (or any other `error` value the authorization server sends), and `upstream_error`; the type `OAuthCallbackErrorCode` names them.
+The OAuth callback never answers with JSON: it redirects with `plugboard=error&code=<code>` ([auth.md](auth.md) §1.1). Its codes are `state_mismatch`, `context_mismatch`, `issuer_mismatch`, `forbidden`, `not_found` (the connector was deleted during the flow), `access_denied` (or any other `error` value the authorization server sends), and `upstream_error`; the type `OAuthCallbackErrorCode` names them.
 
 ```ts
 interface AuthRequiredDetails {
@@ -265,6 +265,7 @@ To keep parallel issues out of each other's files, the contracts issue creates e
 | `src/core/checked-fetch.ts` | `createCheckedFetch({ allowPrivateNetwork }): (input, init & { purpose: "mcp" \| "discovery" \| "metadata" \| "download" }) => Promise<Response>`, `assertAllowedUrl(url, { allowPrivateNetwork }): URL`, `validateReturnTo(path)`, `redact(url)` | checked-fetch issue |
 | `src/core/catalog.ts` | `loadCatalog(config): readonly CatalogEntry[]` | catalog issue |
 | `src/core/tool-cache.ts` | `updateToolCache(store, orgId, connectorId, tools)` | OAuth connect issue |
+| `src/core/upstream.ts` (created by the OAuth connect issue, not a stub) | `connectUpstream(deps, connector, credentials?, options?)`: a connected MCP SDK `Client` over the checked fetch, the only place that builds one ([catalog.md](catalog.md) §2); `credentials` is `{ headers?, authProvider? }`, headers go only to the connector URL's origin. Also `isUnauthorized(error)`, `toUpstreamError(error)` and `listToolDefs(client)` | OAuth connect issue |
 | `src/core/runtime.ts` | `createRuntime(deps: Omit<ModuleDeps, "runtime">)` returning `caps.runtime` and `caps.connect` | runtime issue |
 | `src/core/skill-files.ts` | `dbSkillFiles(store): SkillFiles`, written in full by the contracts issue | contracts issue |
 | `src/core/gateway-context.ts` | `resolveGatewayContext(req, deps): Promise<{ orgId, userId, tokenId } \| null>` (null: missing, unknown or expired token), `gatewayUnauthorized(): Response` (the 401 with `WWW-Authenticate: Bearer`) | access-token issue |
