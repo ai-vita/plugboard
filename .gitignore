@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.data/
+.next/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+registry/public/r/
+test-results/
+playwright-report/
