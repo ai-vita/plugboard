@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { loadCatalog } from "./catalog.ts";
 import type { PlugboardConfig } from "./config.ts";
 import { BODY_LIMITS, readBody } from "./handler.ts";
 import { createMemoryStore } from "./memory-store.ts";
@@ -738,14 +739,15 @@ describe("plugboard()", () => {
   test("wires the real module stubs: unimplemented work throws only where it is called", async () => {
     const c = plugboard(baseConfig());
     expect(c.config.basePath).toBe("/api/plugboard");
-    // A table route whose caps.api function no module implements yet.
-    await expect(c.handler(request("/catalog", { user: "member" }))).rejects.toThrow(
-      /caps\.api\.catalog\.list is not implemented yet/,
+    // A table route whose caps.api function no module implements yet; whoever implements
+    // the skills module moves this to another unimplemented route.
+    await expect(c.handler(request("/skills/search?q=pdf", { user: "member" }))).rejects.toThrow(
+      /caps\.api\.skills\.search is not implemented yet/,
     );
     await expect(c.api.connectors.list(member)).rejects.toThrow(/not implemented yet/);
     // A route without a caps.api function and no module route yet.
-    await expect(c.handler(request("/oauth/client.json"))).rejects.toThrow(
-      /GET \/oauth\/client.json \(module oauth\) is not implemented yet/,
+    await expect(c.handler(request("/mcp", { method: "POST" }))).rejects.toThrow(
+      /POST \/mcp \(module gateway\) is not implemented yet/,
     );
     // The runtime stub (#9) is reached through caps.
     await expect(c.runtime({ orgId: "org_a" })).rejects.toThrow(/createRuntime/);
@@ -777,7 +779,9 @@ describe("plugboard()", () => {
     await expect(deps?.fetch("ftp://example.com", { purpose: "mcp" })).rejects.toMatchObject({
       code: "blocked_url",
     });
-    expect(() => deps?.catalog).toThrow(/loadCatalog/);
+    // The catalog is loaded at startup (catalog.md §1.3).
+    expect(deps?.catalog).toEqual(loadCatalog(c.config));
+    expect(Object.isFrozen(deps?.catalog)).toBe(true);
     await expect(deps?.runtime.connect({} as never)).rejects.toThrow(/createRuntime/);
   });
 });
