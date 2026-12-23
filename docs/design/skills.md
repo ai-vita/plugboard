@@ -15,6 +15,8 @@
 
 Unknown fields fail validation. `name` and `description` are copied to `pb_skill`.
 
+`SKILL.md` must be UTF-8 text that starts with the `---` frontmatter block (a byte-order mark is allowed) closed by a `---` line. The block is parsed as YAML 1.2 with the core schema (the `yaml` package), so `name: yes` stays a string, dates are not parsed and duplicate keys fail; a value of the wrong type (`name: 123`, a number in `metadata`) fails instead of being converted. Strings may not contain NUL or lone surrogates, which the databases cannot store. Validation errors are `validation` issues whose path names the input field and then the frontmatter key, for example `["files", 0, "content", "name"]`. `src/core/skill-package.ts` implements this and §6 for every source ([contracts.md](contracts.md) §5).
+
 ## 2. Scopes
 
 - **Organization skills** are installed and managed by admins and available to every run in the organization. An admin can disable one (`enabled: false`).
@@ -51,6 +53,8 @@ interface SkillFiles {
 
 The default implementation stores files in `pb_skill_file` through `store.skillFiles`; the example uses it. Vita will implement `SkillFiles` on its team drive ([vita.md](vita.md)).
 
+Files belong to the skill's `id`. `name` is the skill's current name when the call is made: rewriting `SKILL.md` renames the skill, and later calls carry the new name, so an implementation must key files by `id` and may use `name` only as a label. Writes go through `SkillFiles` after the `pb_skill` row: a new skill's row is created first (so a name conflict writes nothing) and removed again with its files if a write fails; a file `PUT` or `DELETE` updates the row (`revision`, `size_bytes`, and for `SKILL.md` the name and description) and restores name, description, size and source if the file change then fails. Deleting a skill deletes the row, then `SkillFiles.delete(ref)`. Deleting a file that does not exist is `not_found`.
+
 ## 5. Updates
 
 For a GitHub skill, `GET /skills/:id/update` resolves the stored `ref` to its current commit and answers `{ current, latest, updateAvailable }`. `POST /skills/:id/update` installs that commit in place: files are replaced, `revision` increments, `source.commit` changes. Editing files of a GitHub skill turns it into `source: { type: "authored" }`.
@@ -58,7 +62,7 @@ For a GitHub skill, `GET /skills/:id/update` resolves the stored `ref` to its cu
 ## 6. Limits and archive safety
 
 - At most 5 MB per skill (sum of uncompressed sizes), 1 MB per file, 500 files. Exceeding any → `too_large`. Limits are enforced while extracting, not after.
-- Paths: relative, `/` separators, at most 512 characters, no `..` segment, no leading `/`, no backslash, no NUL or control characters.
+- Paths: relative, `/` separators, at most 512 characters, no `..`, `.` or empty segment (so no leading or trailing `/` and no `//`), no backslash, no NUL or control characters (C0, DEL, C1), no lone surrogates. A path cannot also be a directory of another path of the same skill (`a` beside `a/b.md`), because archives and drives cannot hold both.
 - Archive entries that are symlinks, hard links or devices are rejected, in both tar and zip.
 
 ## 7. Runtime

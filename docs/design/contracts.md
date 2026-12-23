@@ -267,6 +267,7 @@ To keep parallel issues out of each other's files, the contracts issue creates e
 | `src/core/tool-cache.ts` | `updateToolCache(store, orgId, connectorId, tools)` | OAuth connect issue |
 | `src/core/runtime.ts` | `createRuntime(deps: Omit<ModuleDeps, "runtime">)` returning `caps.runtime` and `caps.connect` | runtime issue |
 | `src/core/skill-files.ts` | `dbSkillFiles(store): SkillFiles`, written in full by the contracts issue | contracts issue |
+| `src/core/skill-package.ts` | `SKILL_LIMITS`, `parseSkillMd`, `skillPathProblem`, `assertSkillPath`, `pathClash`, `checkSkillFiles(files)` (skills.md §1, §6), `toSkillView`, `createSkillFromFiles(deps, ctx, { scope, files, source })` (validate, create the row, write through `SkillFiles`, undo on failure); the skill sources reuse them | skills storage issue (#19) |
 | `src/core/gateway-context.ts` | `resolveGatewayContext(req, deps): Promise<{ orgId, userId, tokenId } \| null>` (null: missing, unknown or expired token) | access-token issue |
 
 An issue may make a one-line call-site change in a file owned by an issue it is blocked by (already merged), for example calling a header helper from `modules/oauth.ts`; anything larger goes in a file of its own.
