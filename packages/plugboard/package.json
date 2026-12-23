@@ -89,6 +89,7 @@
     }
   },
   "devDependencies": {
+    "@ai-vita/plugboard-fixtures": "workspace:*",
     "@tanstack/ai": "^1.15.0",
     "@tanstack/ai-harness": "^0.9.0",
     "@tanstack/ai-mcp": "^1.5.0",

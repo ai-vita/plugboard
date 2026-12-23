@@ -265,6 +265,7 @@ To keep parallel issues out of each other's files, the contracts issue creates e
 | `src/core/checked-fetch.ts` | `createCheckedFetch({ allowPrivateNetwork }): (input, init & { purpose: "mcp" \| "discovery" \| "metadata" \| "download" }) => Promise<Response>`, `assertAllowedUrl(url, { allowPrivateNetwork }): URL`, `validateReturnTo(path)`, `redact(url)` | checked-fetch issue |
 | `src/core/catalog.ts` | `loadCatalog(config): CatalogEntry[]` | catalog issue |
 | `src/core/tool-cache.ts` | `updateToolCache(store, orgId, connectorId, tools)` | OAuth connect issue |
+| `src/core/upstream.ts` (created by the OAuth connect issue, not a stub) | `connectUpstream(deps, connector, credentials?, options?)`: a connected MCP SDK `Client` over the checked fetch, the only place that builds one ([catalog.md](catalog.md) §2); `credentials` is `{ headers?, authProvider? }`, headers go only to the connector URL's origin. Also `isUnauthorized(error)`, `toUpstreamError(error)` and `listToolDefs(client)` | OAuth connect issue |
 | `src/core/runtime.ts` | `createRuntime(deps: Omit<ModuleDeps, "runtime">)` returning `caps.runtime` and `caps.connect` | runtime issue |
 | `src/core/skill-files.ts` | `dbSkillFiles(store): SkillFiles`, written in full by the contracts issue | contracts issue |
 | `src/core/gateway-context.ts` | `resolveGatewayContext(req, deps): Promise<{ orgId, userId, tokenId } \| null>` (null: missing, unknown or expired token) | access-token issue |
