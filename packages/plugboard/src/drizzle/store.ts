@@ -2,9 +2,11 @@
 //
 // Both dialects share one implementation: the tables have the same columns and TypeScript
 // types, so the code is written against the Postgres definitions and runs the MySQL ones
-// through the same query builder. Only three things differ, each in `dialectOps`: reading a row
-// back after a write (Postgres has RETURNING, MySQL re-selects in the same transaction), the skill
-// file upsert, and how many rows an update matched.
+// through the same query builder. Shared code must therefore use only builder methods both
+// dialects have (no `.returning()` or `onConflict*`); the contract suite runs on both in CI.
+// Only two things differ, each in `DialectOps`: reading a row back after a write (Postgres has
+// RETURNING; MySQL locks the row and re-reads it in the same transaction, without relying on
+// affected-row counts, which differ between MySQL drivers) and the skill file upsert.
 //
 // Unique keys are enforced by the database, never by a read-then-write check, so concurrent
 // writers cannot both win; a violation becomes `conflict` with the contract's field. Inside a
@@ -165,15 +167,16 @@ interface DialectOps {
     values: T["$inferInsert"] & { id: string },
   ): Promise<T["$inferSelect"]>;
   /**
-   * Updates the row `byId` selects, when `guard` (if any) also holds, and returns it as stored:
-   * "missing" when `byId` matches nothing, "stale" when only the guard failed.
+   * Updates the row `byId` selects and returns it as stored, or "missing" when `byId` matches
+   * nothing. With `expectedVersion` (connections only), updates only when the stored `version`
+   * equals it, else returns "stale".
    */
   update<T extends Tables["connector" | "connection" | "skill"]>(
     db: Db,
     table: T,
     set: Partial<T["$inferInsert"]> | Record<string, unknown>,
     byId: SQL,
-    guard?: SQL,
+    expectedVersion?: number,
   ): Promise<T["$inferSelect"] | "missing" | "stale">;
   upsertFile(db: Db, values: Tables["skillFile"]["$inferInsert"]): Promise<void>;
 }
@@ -186,14 +189,19 @@ const pgOps: DialectOps = {
       .returning();
     return row as never;
   },
-  async update(db, table, set, byId, guard) {
+  async update(db, table, set, byId, expectedVersion) {
+    const where =
+      expectedVersion === undefined
+        ? byId
+        : and(byId, eq((table as Tables["connection"]).version, expectedVersion));
+    // One statement, so the compare-and-swap is atomic.
     const [row] = await db
       .update(table as PgTable)
       .set(set)
-      .where(guard ? and(byId, guard) : byId)
+      .where(where)
       .returning();
     if (row) return row as never;
-    if (!guard) return "missing";
+    if (expectedVersion === undefined) return "missing";
     const [exists] = await db
       .select({ one: sql`1` })
       .from(table as PgTable)
@@ -211,10 +219,6 @@ const pgOps: DialectOps = {
   },
 };
 
-/** mysql2 resolves a write to `[ResultSetHeader, fields]`. */
-const affectedRows = (result: unknown) =>
-  (Array.isArray(result) ? (result[0] as { affectedRows?: number }) : undefined)?.affectedRows ?? 0;
-
 const mysqlOps: DialectOps = {
   async insert(db, table, values) {
     await db.insert(table as PgTable).values(values);
@@ -224,21 +228,30 @@ const mysqlOps: DialectOps = {
       .where(eq(table.id, values.id));
     return row as never;
   },
-  update(db, table, set, byId, guard) {
-    // The update locks the row, so the read in the same transaction sees exactly this write.
+  update(db, table, set, byId, expectedVersion) {
+    // A locking read sees the latest committed row (not the transaction's snapshot) and holds
+    // it until commit, so the check, the write and the read-back see one version of the row.
     return db.transaction(async (tx) => {
-      const result = await tx
+      const [before] = await tx
+        .select()
+        .from(table as PgTable)
+        .where(byId)
+        .for("update");
+      if (!before) return "missing";
+      if (
+        expectedVersion !== undefined &&
+        (before as { version: number }).version !== expectedVersion
+      ) {
+        return "stale";
+      }
+      await tx
         .update(table as PgTable)
         .set(set)
-        .where(guard ? and(byId, guard) : byId);
+        .where(byId);
       const [row] = await tx
         .select()
         .from(table as PgTable)
         .where(byId);
-      if (!row) return "missing";
-      // Only a guarded update can match nothing while the row exists; without a guard, a
-      // driver may report 0 affected rows for an update that changed no value.
-      if (guard && affectedRows(result) === 0) return "stale";
       return row as never;
     });
   },
@@ -410,10 +423,8 @@ function createStore(db: Db, t: Tables, ops: DialectOps, inTransaction: boolean)
           version: sql`${t.connection.version} + 1`,
           updatedAt: new Date(),
         };
-        const guard =
-          expectedVersion === undefined ? undefined : eq(t.connection.version, expectedVersion);
         const row = await unique((db) =>
-          ops.update(db, t.connection, set, connectionById(orgId, id), guard),
+          ops.update(db, t.connection, set, connectionById(orgId, id), expectedVersion),
         );
         if (row === "missing") throw notFound("connection");
         if (row === "stale") return null;

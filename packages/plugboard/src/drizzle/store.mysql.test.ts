@@ -48,6 +48,19 @@ describe.skipIf(!url)("drizzleStore on MySQL", () => {
   runStoreContractTests(makeStore);
   runDrizzleStoreTests(makeStore);
 
+  test("an update in a transaction sees a row deleted after the transaction's snapshot", async () => {
+    const store = await makeStore();
+    const c = await store.connectors.create(connectorRow());
+    const error = await store
+      .transaction(async (tx) => {
+        await tx.connectors.list("org_a"); // takes the transaction's snapshot
+        await pool.query("DELETE FROM pb_connector WHERE id = ?", [c.id]);
+        await tx.connectors.update("org_a", c.id, { title: "X" });
+      })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "not_found" });
+  });
+
   test("stores timestamps as datetime(3) in UTC", async () => {
     const store = await makeStore();
     const connector = await store.connectors.create(connectorRow());
