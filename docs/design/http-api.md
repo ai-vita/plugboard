@@ -6,7 +6,7 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 
 | Method | Path | Auth | Action | Body → response |
 |---|---|---|---|---|
-| GET | `/catalog` | context | `catalog.read` | `?q` → `{ items: CatalogEntry[] }` (curated + host, minus disabled) |
+| GET | `/catalog` | context | `catalog.read` | `?q` → `{ items: CatalogEntry[] }` (curated + host, minus disabled; [catalog.md](catalog.md) §1.3) |
 | GET | `/registry/search` | context | `catalog.read` | `?q&cursor` → `{ items: RegistryResult[], nextCursor }` ([catalog.md](catalog.md) §1.2) |
 | GET | `/connectors` | context | `connector.read` | → `{ items: ConnectorView[] }`, each with `shared` and `personal` (the caller's) connection or null |
 | POST | `/connectors` | context | `connector.manage` | `{ catalogId }` \| `{ registry: RegistryResult }` \| `{ url, title, slug?, headers?, sharing? }` → `ConnectorView` |

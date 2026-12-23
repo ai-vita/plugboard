@@ -64,7 +64,8 @@ export interface ModuleDeps {
   store: Store;
   crypto: Cipher;
   fetch: CheckedFetch;
-  catalog: CatalogEntry[];
+  /** Loaded once at startup and frozen (catalog.md §1.3). */
+  catalog: readonly CatalogEntry[];
   runtime: RuntimeApi;
   /**
    * Throws `forbidden { action }` unless allowed: the integration.md §5 defaults, or
