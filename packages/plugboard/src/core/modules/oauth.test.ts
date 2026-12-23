@@ -16,6 +16,7 @@ import { createCrypto } from "../crypto.ts";
 import { aad, decryptJson, encryptJson } from "../encrypted.ts";
 import { createMemoryStore } from "../memory-store.ts";
 import { openFlowCookie } from "../oauth/flow-cookie.ts";
+import { toolRefresh } from "../oauth/limits.ts";
 import { plugboard } from "../plugboard.ts";
 import type { Store } from "../store.ts";
 import { connectorRow } from "../testing/store-contract.ts";
@@ -28,7 +29,6 @@ import type {
   HeaderDecl,
   NewConnector,
 } from "../types.ts";
-import { toolRefresh } from "./oauth.ts";
 
 const SECRET = "s".repeat(32);
 const crypto = createCrypto([SECRET]);

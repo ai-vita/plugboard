@@ -35,6 +35,7 @@ import {
   openFlowCookie,
   sealFlowCookie,
 } from "../oauth/flow-cookie.ts";
+import { toolRefresh } from "../oauth/limits.ts";
 import type * as s from "../schemas.ts";
 import { updateToolCache } from "../tool-cache.ts";
 import type {
@@ -62,12 +63,6 @@ type CallbackQuery = z.infer<typeof s.oauthCallbackQuery>;
 
 /** Attempts at a compare-and-swap write before giving up; each loss means another write won. */
 const MAX_CAS_ATTEMPTS = 10;
-
-/**
- * Time allowed for the best-effort tool listing after a connect (auth.md §1.1 step 6), so a slow
- * MCP server cannot hold the browser on the callback. A mutable object so tests can shorten it.
- */
-export const toolRefresh = { timeoutMs: 10_000 };
 
 /** OAuth error codes are ASCII (RFC 6749 §4.1.2.1); anything else is not reflected back. */
 const OAUTH_ERROR_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
