@@ -744,7 +744,7 @@ describe("plugboard()", () => {
     await expect(c.handler(request("/skills", { user: "member" }))).rejects.toThrow(
       /caps\.api\.skills\.list is not implemented yet/,
     );
-    await expect(c.api.connectors.list(member)).rejects.toThrow(/not implemented yet/);
+    await expect(c.api.registry.search(member)).rejects.toThrow(/not implemented yet/);
     // A route without a caps.api function and no module route yet.
     await expect(c.handler(request("/mcp", { method: "POST" }))).rejects.toThrow(
       /POST \/mcp \(module gateway\) is not implemented yet/,
