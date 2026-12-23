@@ -47,6 +47,8 @@ describe("default rules (integration.md §5)", () => {
 
   test("an unknown action is forbidden", async () => {
     expect(await outcome(authorize(admin, "nope" as Action))).toBe("forbidden");
+    expect(await outcome(authorize(admin, "constructor" as Action))).toBe("forbidden");
+    expect(await outcome(authorize(admin, "toString" as Action))).toBe("forbidden");
   });
 });
 

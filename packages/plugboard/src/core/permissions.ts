@@ -58,7 +58,7 @@ export function createAuthorize(config: Pick<ResolvedConfig, "authorize">): Auth
       !violatesOwnership(ctx, action, resource) &&
       (config.authorize
         ? (await config.authorize(ctx, action, resource)) === true
-        : (DEFAULT_ROLES[action]?.includes(ctx.role) ?? false));
+        : Object.hasOwn(DEFAULT_ROLES, action) && DEFAULT_ROLES[action].includes(ctx.role));
     if (!allowed) throw new PlugboardError("forbidden", `Not allowed: ${action}`, { action });
   };
 }
