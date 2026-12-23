@@ -4,6 +4,8 @@
 
 Vitest. The core is tested against the in-memory store; the Drizzle store against PGlite and a MySQL service container in CI. Every issue lists its own acceptance tests.
 
+Hooks and registry items are tested with React Testing Library in jsdom against a mock API built from the route table (`src/react/testing/mock-api.ts`), which records every request the table does not allow, so a test fails when the client and the routes drift apart. Registry item tests sit next to the item (`registry/registry/plugboard/<item>/<item>.test.tsx`, run by `pnpm test`) and resolve what a shadcn host provides the way the host would: `plugboard/react` to the package source, and `@/components/ui/*` and `@/lib/utils` to the example app's shadcn primitives, the reference host ([example.md](example.md)). An item that needs a primitive the example lacks adds it to the example with `shadcn add`.
+
 ## 2. Fixtures
 
 A private workspace package, `@ai-vita/plugboard-fixtures` (`packages/fixtures`), provides local servers for tests and E2E. Each listens on `127.0.0.1` with a random port and has `close()`:
