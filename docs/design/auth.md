@@ -89,6 +89,15 @@ A connector declares the headers it needs in `pb_connector.headers` (from the cu
 2. Render each header: with a `value` template, substitute `{variable}` from `headerValues` keyed by variable name; without one, the value under the header's name is the whole header value. Values are trimmed; a CR or LF fails validation.
 3. Connect with the rendered headers ([catalog.md](catalog.md) §2). Success → save them in `secrets.headers`, `status: active`, `auth_type: headers`, increment `credentials_version`. 401 or 403 → `invalid_credentials`, nothing saved.
 
+Rendering details (`renderHeaders` in `src/core/headers.ts`):
+
+- A value that is blank after trimming counts as missing. A template is substituted in one pass, so a value that contains `{x}` is sent as it is. A template variable takes, in order, the request's value, the variable's `default`, or the empty string when it is declared with `isRequired: false`; a variable the template uses but `variables` does not list is required. A header that renders blank counts as missing.
+- An optional header (`isRequired: false`) is left out when the request gives none of its values (for a template: none of its variables).
+- A value with CR, LF or NUL fails `validation` with the issue path `["body", "headerValues", key]`; the issue never contains the value. A template or default that renders such a value fails with `["connector", "headers", index, "value"]`.
+- A declaration that cannot be sent fails `validation` with `["connector", "headers", index, "name"]`: a name that is not an HTTP token, a name declared twice (case-insensitively), or a name that belongs to the connection or the MCP transport (`Accept`, `Accept-Encoding`, `Connection`, `Content-Encoding`, `Content-Length`, `Content-Type`, `Expect`, `Host`, `Keep-Alive`, `Last-Event-ID`, `MCP-Protocol-Version`, `Mcp-Session-Id`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, and any `Proxy-*` or `Sec-*`), because setting one would break or hijack the request.
+- New header values replace every stored secret (OAuth tokens included) and clear `expires_at`. The account label is kept when the connection already used headers, and cleared when it used another auth type.
+- An `upstream_error` from step 3 has every rendered value replaced with `[redacted]` in its message, since a server may echo the key back.
+
 At runtime the connection's checked fetch adds the headers, only to requests to the connector URL's origin ([security.md](security.md) §1). Header values are never returned by any API.
 
 ## 3. Credentials
