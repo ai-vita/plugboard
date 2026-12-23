@@ -198,6 +198,8 @@ describe("schemas", () => {
   test("tool listing accepts refresh=0 and =1; tokens expire within ten years", () => {
     expect(s.toolsQuery.safeParse({ refresh: "0" }).success).toBe(true);
     expect(s.toolsQuery.safeParse({ refresh: "yes" }).success).toBe(false);
+    expect(s.toolsQuery.parse({ refresh: "1" })).toEqual({ refresh: true });
+    expect(s.toolsQuery.parse({})).toEqual({ refresh: false });
     expect(s.createTokenBody.safeParse({ name: "x", expiresInDays: 3650 }).success).toBe(true);
     expect(s.createTokenBody.safeParse({ name: "x", expiresInDays: 1e12 }).success).toBe(false);
   });
