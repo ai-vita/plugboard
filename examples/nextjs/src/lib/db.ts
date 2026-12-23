@@ -9,7 +9,8 @@ import * as schema from "./schema";
 function createDb() {
   const dataDir = path.resolve(
     /* turbopackIgnore: true */ process.cwd(),
-    process.env.PLUGBOARD_DATA_DIR ?? ".data/pglite",
+    // `||`: an empty value, as a copied .env.example gives, must not mean the app folder.
+    process.env.PLUGBOARD_DATA_DIR || ".data/pglite",
   );
   mkdirSync(dataDir, { recursive: true });
   return drizzle({ client: new PGlite(dataDir), schema });
