@@ -1,0 +1,17 @@
+# Decisions
+
+| # | Decision | Date |
+|---|---|---|
+| D1 | Name Plugboard, repository `ai-vita/plugboard`, MIT, npm package `plugboard` | 2026-12-23 |
+| D2 | v1 supports API-key-header remote MCP servers | 2026-12-23 |
+| D3 | General OAuth improvements to `@tanstack/ai-mcp` (CIMD, `state` check, issuer-bound pre-registered clients, race-safe invalidation) are contributed upstream. Plugboard does not depend on a fork: it supplies its own `authProvider`, `fetch`, `toolName`, `toolFilter` and `needsApproval`, which ai-mcp 1.5.0 accepts | 2026-12-23 |
+| D4 | Milestones 1–4 are built in parallel now; Vita integrates after its workspace v1 core ships | 2026-12-23 |
+| D5 | The hosted edition is Vita; a developer cloud service is not planned | 2026-12-23 |
+| D6 | Shared and personal connections both exist; Vita enables shared only. Skill file storage is pluggable | 2026-12-23 |
+| D7 | The gateway is in v1 with personal access tokens; its OAuth authorization server comes later | 2026-12-23 |
+| D8 | Remote Streamable HTTP MCP only; no stdio, OpenAPI or prebuilt actions | 2026-12-23 |
+| D9 | The design lives in this repository as the single source of truth | 2026-12-23 |
+| D10 | Tool cache on the connector, so tools of unconnected personal connections can be listed ([connections.md](connections.md) §2) | 2026-12-23 |
+| D11 | `onToolCall` receives tool arguments; the host decides what to store ([runtime.md](runtime.md) §4) | 2026-12-23 |
+| D12 | Hooks have no data-fetching dependency ([client.md](client.md) §1) | 2026-12-23 |
+| D13 | The design is split into topic files under `docs/design/`, read progressively from README.md | 2026-12-23 |

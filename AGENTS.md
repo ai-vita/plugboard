@@ -1,12 +1,12 @@
 # Working on Plugboard
 
-Guidance for coding agents and humans. Read this file, then the sections of [`docs/design.md`](docs/design.md) that your issue cites.
+Guidance for coding agents and humans. Read this file, then [`docs/design/README.md`](docs/design/README.md), then only the design files your issue cites.
 
 ## Source of truth
 
-- [`docs/design.md`](docs/design.md) is the single source of truth. Issues say what to build and cite design sections; the design says how it behaves.
-- If the design is wrong, ambiguous or missing something your issue needs, fix `docs/design.md` in the same PR and call it out in the PR description. Do not invent behaviour silently. If the gap changes product behaviour or another issue's contract, stop and ask on the issue instead.
-- Shared contracts (§6: types, errors, tool names, `Store`, modules and routes) change only together with §6 in the same PR.
+- [`docs/design/`](docs/design/README.md) is the single source of truth. Issues say what to build and cite design files and sections; the design says how it behaves.
+- If the design is wrong, ambiguous or missing something your issue needs, fix the design file in the same PR and call it out in the PR description. Do not invent behaviour silently. If the gap changes product behaviour or another issue's contract, stop and ask on the issue instead.
+- Shared contracts ([`contracts.md`](docs/design/contracts.md): types, views, errors, tool names, `Store`, modules and routes) change only together with that file in the same PR.
 
 ## Picking work
 
@@ -25,10 +25,10 @@ Guidance for coding agents and humans. Read this file, then the sections of [`do
 ## Code
 
 - TypeScript strict, ESM, Node 22+. The core (`packages/plugboard/src/core`) must not import TanStack, React or Drizzle.
-- Every module exports its routes (§6.5); never edit another module's routes to add yours.
+- Every module fills only its own file under `src/core/modules/` (contracts.md §5); never edit another module's file to add yours.
 - Tests next to the code (`*.test.ts`). Use `@plugboard/fixtures` for MCP and OAuth servers; tests set `dangerouslyAllowPrivateNetwork: true`.
 - Anything that needs real vendor accounts, a real model key or a human client goes in `docs/manual-verification.md` and the `needs-owner` issue, not in CI.
-- Licensing (design §21.2): never copy code or data from Kortix CompanyOS or Open Connector newer than v1.9.4, or from Coral's `ee/`. Vendored files keep their notice and are listed in `THIRD_PARTY_NOTICES.md`.
+- Licensing ([`references.md`](docs/design/references.md) §2): never copy code or data from Kortix CompanyOS or Open Connector newer than v1.9.4, or from Coral's `ee/`. Vendored files keep their notice and are listed in `THIRD_PARTY_NOTICES.md`.
 
 ## Commands
 

@@ -1,0 +1,137 @@
+# Package shape and host integration
+
+## 1. Exports
+
+One npm package, `plugboard`, with four subpath exports:
+
+| Export | Contents | Depends on |
+|---|---|---|
+| `plugboard` | Server core: config, HTTP handler `(Request) => Promise<Response>`, `caps.api.*`, `caps.runtime`, OAuth provider, encryption, curated catalog, MCP gateway | MCP SDK v2, undici, ipaddr.js, zod |
+| `plugboard/drizzle` | Drizzle table definitions for Postgres and MySQL and the `Store` implementation | drizzle-orm (peer) |
+| `plugboard/react` | React hooks over the HTTP API | react (peer) |
+| `plugboard/tanstack-ai` | TanStack harness plugin | `@tanstack/ai-mcp`, `@tanstack/ai-skills`, `@tanstack/ai-harness` (peers) |
+
+The core must not import TanStack, React or Drizzle. UI components are not in the package; they ship as a shadcn registry ([client.md](client.md) §2), copied into the host with `npx shadcn add`, like Better Auth UI.
+
+## 2. Quickstart
+
+```ts
+// lib/plugboard.ts
+import { plugboard } from "plugboard";
+import { drizzleStore } from "plugboard/drizzle";
+import { db } from "./db";
+import { auth } from "./auth";
+
+export const caps = plugboard({
+  baseURL: process.env.APP_URL!,               // e.g. https://app.example.com
+  secret: process.env.PLUGBOARD_SECRET!,       // ≥ 32 random bytes
+  store: drizzleStore(db, { dialect: "pg" }),
+  async getContext(req) {                      // users, orgs and roles come from the host
+    const s = await auth.api.getSession({ headers: req.headers });
+    const orgId = s?.session.activeOrganizationId;
+    if (!s || !orgId) return null;
+    const member = await auth.api.getActiveMember({ headers: req.headers });
+    return { userId: s.user.id, orgId, role: member?.role === "member" ? "member" : "admin" };
+  },
+});
+
+// app/api/plugboard/[...all]/route.ts
+import { caps } from "@/lib/plugboard";
+export const runtime = "nodejs";
+export const { GET, POST, PUT, PATCH, DELETE } = caps.handlers;
+
+// the agent
+import { plugboardPlugin } from "plugboard/tanstack-ai";
+harness({ plugins: () => [plugboardPlugin(caps)] /* … */ });
+```
+
+The gateway is served by the same handler at `${baseURL}/api/plugboard/mcp` ([gateway.md](gateway.md)).
+
+## 3. Configuration
+
+```ts
+interface PlugboardConfig {
+  baseURL: string;                    // origin of the host app, no trailing slash
+  basePath?: string;                  // default "/api/plugboard"
+  secret: string | string[];          // first = current key; the rest = previous keys still accepted for decryption (auth.md §3.1)
+  store: Store;                       // contracts.md §4
+  getContext(req: Request): Promise<Context | null>;
+  authorize?(ctx: Context, action: Action, resource?: ResourceRef): boolean | Promise<boolean>; // overrides §5
+  appName?: string;                   // CIMD client_name and MCP client name; default "Plugboard"
+  connectUrl?(connector: { id: string; slug: string }): string; // host page where a user connects; used in auth-required errors
+  catalog?: {
+    add?: CatalogEntry[];             // host's own entries
+    override?: Record<string, Partial<CatalogEntry>>;
+    disable?: string[];               // curated entry ids to hide
+  };
+  clients?: Record<string /* issuer */, { clientId: string; clientSecret?: string }>; // pre-registered OAuth clients
+  connectionModes?: { shared?: boolean; personal?: boolean };  // default both true; Vita sets personal: false
+  registry?: { enabled?: boolean; url?: string };              // default enabled, https://registry.modelcontextprotocol.io
+  skillFiles?: SkillFiles;            // default: database implementation (skills.md §4)
+  github?: { token?: string };        // optional, raises GitHub API limits for skill installs
+  onToolCall?(event: ToolCallEvent): void | Promise<void>;     // runtime.md §4
+  dangerouslyAllowPrivateNetwork?: boolean; // tests only; plugboard() throws if true and NODE_ENV === "production" (security.md §1)
+}
+```
+
+`plugboard(config)` validates the config with zod and throws on invalid input. It returns `caps`:
+
+```ts
+interface Caps {
+  handler(req: Request): Promise<Response>;
+  handlers: { GET; POST; PUT; PATCH; DELETE };  // all equal to handler, for Next.js route exports
+  api: Api;                                     // http-api.md §2
+  runtime(input: { orgId: string; userId?: string }): Promise<Runtime>; // runtime.md §1
+  connect(conn: RuntimeConnection): Promise<McpClient>;                // runtime.md §1
+  config: ResolvedConfig;                       // for adapters
+}
+```
+
+## 4. Context
+
+Plugboard stores only the host's `userId` and `orgId` strings. It has no user or organization table. `getContext(req)` resolves the caller:
+
+```ts
+type Role = "admin" | "member";
+interface Context { userId: string; orgId: string; role: Role }
+```
+
+`null` means not signed in or no active organization: the handler answers `401 unauthorized`. A host without organizations sets `orgId` to the user id and `role` to `"admin"`.
+
+## 5. Permissions
+
+Every operation names an action. The default rules:
+
+| Action | Default | Resource |
+|---|---|---|
+| `catalog.read` | admin, member | – |
+| `connector.read` | admin, member | connector |
+| `connector.manage` (create, update, delete, set client, set policy) | admin | connector |
+| `connection.shared.manage` (connect, disconnect) | admin | connector |
+| `connection.personal.manage` | admin, member; own connections only | connector |
+| `skill.read` | admin, member; org skills and own personal skills | skill |
+| `skill.org.manage` | admin | skill |
+| `skill.personal.manage` | admin, member; own skills only | skill |
+| `token.manage` | admin, member; own tokens only | token |
+
+"Own only" is enforced by Plugboard whatever `authorize` returns: a member can never act on another user's personal connection, personal skill or token. `authorize(ctx, action, resource)`, when given, replaces the role check for everything else.
+
+## 6. Storage
+
+v1 ships Drizzle in two dialects: Postgres (most new projects) and MySQL/TiDB (Vita). Tables are fixed ([data-model.md](data-model.md)) and exported so the host adds them to its own drizzle-kit migrations. A CLI that generates tables, other ORMs and SQLite come later ([later.md](later.md) §1).
+
+## 7. Purge
+
+Plugboard's tables have no foreign keys to host tables, so the host must call purge when it deletes data. Purge deletes rows and stored files only; it does not call upstream revocation endpoints.
+
+| Call | Deletes |
+|---|---|
+| `caps.api.purge({ orgId })` | everything of the organization: connectors, connections, skills and their files, access tokens |
+| `caps.api.purge({ userId })` | everything owned by the user in every organization: personal connections, personal skills and their files, access tokens |
+| `caps.api.purge({ orgId, userId })` | the same, limited to one organization (a member leaves an organization) |
+
+Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, then deletes the files of the deleted skills through `SkillFiles` ([skills.md](skills.md) §4), so a host's own file storage is purged too.
+
+## 8. Deployment
+
+A long-running Node process (Fly, a VM, a container) is the best fit: upstream MCP clients are cached and reused. Serverless works, but each request may repeat the MCP handshake and tool listing. CIMD needs the host on https ([auth.md](auth.md) §1.2). Key management is the host's responsibility ([auth.md](auth.md) §3.1).
