@@ -32,6 +32,20 @@ A real sign-in to each vendor is a manual owner check ([testing.md](testing.md) 
 
 Results are not cached. Installing one creates a connector with `source: "registry"` (`POST /connectors { registry }`, owned by the connectors module). With `config.registry.enabled: false`, the search route answers 404 and the UI hides search.
 
+### 1.3 Merging and search
+
+`catalog.json` is a JSON array of `CatalogEntry` in `packages/plugboard/src/core`. `loadCatalog(config)` (`src/core/catalog.ts`) checks it and merges `config.catalog`; `plugboard()` calls it once at startup and modules read the result as `deps.catalog`, a frozen array.
+
+- **Curated entries** must be valid `CatalogEntry` objects with an https URL and unique ids. A failure is a bug in the package and throws an `Error`.
+- **`disable`** hides curated entries by id. It does not hide the host's own entries (the host leaves those out of `add`).
+- **`override`** shallowly merges a partial entry into the curated entry of the same id (`{ ...curated, ...override }`). The merged entry must be a valid `CatalogEntry`, and a key that `CatalogEntry` does not have is refused. An override cannot change the id; to replace an entry under another id, disable it and add a new one.
+- **Unknown ids** in `disable` and `override`, and an override of a disabled entry, are ignored, so a host config keeps working when a release renames or removes a curated entry.
+- **`add`** appends the host's entries. An added id must not be a curated id that is still listed (one that is disabled may be reused, which replaces that entry) or another added id.
+- **Order:** curated entries in `catalog.json` order, then the host's entries in `add` order.
+- **Errors:** an invalid override or a clashing id throws `PlugboardConfigError` from `plugboard()`, with every issue at once and paths under `catalog.override.<id>` or `catalog.add.<index>`.
+
+`GET /catalog?q` and `caps.api.catalog.list` return the entries whose id, title, description or tags contain every whitespace-separated term of `q`, ignoring case, in catalog order. An empty or absent `q` returns every entry. Search does not match URLs.
+
 ## 2. Installing a connector and detecting auth
 
 An admin installs a connector from a curated entry, a registry result or a custom URL (`POST /connectors`). Installing stores the row only; it does not contact the server.
