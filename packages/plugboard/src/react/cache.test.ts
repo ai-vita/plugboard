@@ -103,3 +103,17 @@ describe("QueryCache", () => {
     expect(error).toMatchObject({ code: "http_error", message: "boom" });
   });
 });
+
+test("a failed load is tried again the next time the key is asked for", async () => {
+  let calls = 0;
+  const cache = new QueryCache(async () => {
+    calls++;
+    if (calls === 1) throw new PlugboardClientError("network_error", "offline", 0);
+    return "ok";
+  });
+  await cache.ensure("/a");
+  expect(cache.getSnapshot("/a").error?.code).toBe("network_error");
+  await cache.ensure("/a");
+  expect(calls).toBe(2);
+  expect(cache.getSnapshot("/a")).toMatchObject({ data: "ok", error: undefined });
+});

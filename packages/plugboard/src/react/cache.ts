@@ -129,7 +129,8 @@ export class QueryCache {
       }
       if (entry.generation !== generation) return;
       entry.inFlight = null;
-      entry.fresh = true;
+      // A failure stays stale, so the next component that asks for the key tries again.
+      entry.fresh = next.error === undefined;
       this.setState(entry, next);
     })();
     entry.inFlight = promise;
