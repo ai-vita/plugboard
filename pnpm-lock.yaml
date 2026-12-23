@@ -249,9 +249,18 @@ importers:
 
   registry:
     devDependencies:
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.3.4
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
       shadcn:
         specifier: ^4.24.0
         version: 4.24.1
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
 packages:
 
