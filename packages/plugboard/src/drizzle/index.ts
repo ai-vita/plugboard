@@ -10,3 +10,4 @@ export {
   mysqlSkillFile,
 } from "./mysql.ts";
 export { pgAccessToken, pgConnection, pgConnector, pgSkill, pgSkillFile } from "./pg.ts";
+export { type DrizzleDialect, type DrizzleStoreOptions, drizzleStore } from "./store.ts";
