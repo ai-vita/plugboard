@@ -55,8 +55,9 @@ export function exposedNames(tools: readonly ToolNameInput[]): string[] {
         }
       }
     }
-    // Every colliding tool is hashed already: only a SHA-256 prefix clash is left, which the
-    // design accepts as a collision the runtime logs and drops (runtime.md §1).
+    // Every colliding tool is hashed already. Names can still repeat only when two tools'
+    // 6-hex hash prefixes clash (with valid slugs, only within one connector); the caller keeps
+    // the first and drops the rest with a warning, as for live-only tools (runtime.md §1).
     if (!changed) return names;
   }
 }
@@ -70,13 +71,14 @@ export function isValidSlug(slug: string): boolean {
 }
 
 /**
- * The default slug: the catalog id when it is a valid slug, otherwise the title lowercased,
- * runs of other characters replaced by one `-`, trimmed of `-`, prefixed with `c` when it does
- * not start with a letter, cut to 24 characters and trimmed again; `connector` if empty.
+ * The default slug: the catalog id (catalog ids are slugs, contracts.md §1), otherwise the title
+ * lowercased, runs of other characters replaced by one `-`, trimmed of `-`, prefixed with `c`
+ * when it does not start with a letter, cut to 24 characters and trimmed again; `connector` if
+ * empty.
  */
 export function defaultSlug(input: { catalogId?: string | null; title: string }): string {
   if (input.catalogId && isValidSlug(input.catalogId)) return input.catalogId;
-  let slug = (input.catalogId || input.title)
+  let slug = input.title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");

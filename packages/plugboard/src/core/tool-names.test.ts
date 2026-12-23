@@ -147,8 +147,8 @@ describe("slugs", () => {
     expect(isValidSlug(slug)).toBe(true);
   });
 
-  test("defaultSlug falls back to the title rule for an invalid catalog id", () => {
-    expect(defaultSlug({ catalogId: "Google Drive", title: "x" })).toBe("google-drive");
+  test("defaultSlug ignores a catalog id that is not a slug", () => {
+    expect(defaultSlug({ catalogId: "Google Drive", title: "Drive" })).toBe("drive");
   });
 
   test("uniqueSlug appends -2, -3, … within 24 characters", () => {
