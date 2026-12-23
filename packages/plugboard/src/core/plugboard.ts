@@ -52,16 +52,17 @@ function lazy<T>(build: () => T): () => T {
 }
 
 /**
- * The shared services of `ModuleDeps`. Each is built on first use, not at startup: a module that
- * never needs the cipher or the runtime does not pay for it, and a stub that is not implemented
- * yet only throws where it is actually called.
+ * The shared services of `ModuleDeps`. The catalog is loaded now, so an invalid `config.catalog`
+ * fails at startup; the others are built on first use: a module that never needs the cipher or
+ * the runtime does not pay for it, and a stub that is not implemented yet only throws where it is
+ * actually called.
  */
 function createDeps(config: ResolvedConfig): ModuleDeps {
   const cipher = lazy(() => createCrypto(config.secrets));
   const checkedFetch = lazy(() =>
     createCheckedFetch({ allowPrivateNetwork: config.dangerouslyAllowPrivateNetwork }),
   );
-  const catalog = lazy(() => loadCatalog(config));
+  const catalog = loadCatalog(config);
   const crypto: Cipher = {
     encrypt: (plaintext, aad) => cipher().encrypt(plaintext, aad),
     decrypt: (envelope, aad) => cipher().decrypt(envelope, aad),
@@ -73,9 +74,7 @@ function createDeps(config: ResolvedConfig): ModuleDeps {
     store: config.store,
     crypto,
     fetch,
-    get catalog() {
-      return catalog();
-    },
+    catalog,
     authorize: createAuthorize(config),
     runtime: {
       runtime: async (input) => runtimeApi().runtime(input),

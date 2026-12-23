@@ -36,7 +36,7 @@ export interface Api {
     connect(
       ctx: Context,
       input: Id & z.infer<typeof s.connectBody>,
-    ): Promise<z.infer<typeof s.connectOutput>>;
+    ): Promise<z.infer<typeof s.connectApiOutput>>;
     tools(ctx: Context, input: Id & { refresh?: boolean }): Promise<z.infer<typeof s.toolsOutput>>;
     update(
       ctx: Context,

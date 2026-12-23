@@ -2,8 +2,8 @@
 // private-network rule of security.md §4.
 
 import { z } from "zod";
+import { strictCatalogEntrySchema } from "./catalog-entry.ts";
 import type { PlugboardConfig, ResolvedConfig } from "./config.ts";
-import { catalogEntrySchema } from "./schemas.ts";
 import { dbSkillFiles } from "./skill-files.ts";
 import type { Store } from "./store.ts";
 import type { SkillFiles } from "./types.ts";
@@ -65,7 +65,7 @@ const configSchema = z.strictObject({
   connectUrl: fn<NonNullable<PlugboardConfig["connectUrl"]>>("connectUrl").optional(),
   catalog: z
     .strictObject({
-      add: z.array(catalogEntrySchema).optional(),
+      add: z.array(strictCatalogEntrySchema).optional(),
       // Each override is a partial entry; loadCatalog checks the merged entry (catalog.md §1).
       override: z.record(z.string(), z.looseObject({})).optional(),
       disable: z.array(z.string()).optional(),
