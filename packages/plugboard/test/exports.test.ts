@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, expect, test } from "vitest";
@@ -30,4 +31,13 @@ test.each(subpaths)("%s resolves and loads from the built package", (specifier) 
   const { type, file } = JSON.parse(out.trim());
   expect(type).toBe("object");
   expect(file).toMatch(/\/dist\/.*index\.mjs$/);
+});
+
+// React Server Components frameworks (the example is Next.js) need the hooks marked as client code.
+test("only the react entry is marked as client code", () => {
+  const head = (file: string) => readFileSync(join(pkgDir, "dist", file), "utf8").slice(0, 20);
+  expect(head("react/index.mjs")).toMatch(/^"use client";/);
+  for (const file of ["index.mjs", "drizzle/index.mjs", "tanstack-ai/index.mjs"]) {
+    expect(head(file)).not.toMatch(/use client/);
+  }
 });

@@ -1,2 +1,49 @@
-// `plugboard/react`: React hooks over the HTTP API (client.md §1). Placeholder.
-export {};
+// `plugboard/react`: React hooks over the HTTP API (client.md §1). Components of the UI
+// registry (client.md §2) read data only through these hooks.
+
+export type { AuthRequiredDetails, ErrorCode, ErrorDetailsMap } from "../core/errors.ts";
+export type {
+  AuthType,
+  CatalogEntry,
+  ConnectionScope,
+  ConnectionStatus,
+  HeaderDecl,
+  Policy,
+  Sharing,
+  Tier,
+  ToolDef,
+} from "../core/types.ts";
+export type { ConnectionView, ConnectorView, RegistryResult } from "../core/views.ts";
+export type { QueryState } from "./cache.ts";
+export {
+  isPlugboardClientError,
+  type PlugboardClient,
+  PlugboardClientError,
+  type PlugboardClientErrorCode,
+  type PlugboardClientErrorDetails,
+  type Query,
+  type RequestOptions,
+} from "./client.ts";
+export type { ConnectResult } from "./connect-return.ts";
+export {
+  type ConnectOptions,
+  type ConnectorMutations,
+  type ConnectorTool,
+  type ConnectorTools,
+  type ConnectorToolsResult,
+  type CreateConnectorInput,
+  type RegistrySearchPage,
+  type SetClientInput,
+  type UpdateConnectionInput,
+  type UpdateConnectorInput,
+  type UseConnect,
+  useCatalog,
+  useConnect,
+  useConnector,
+  useConnectorMutations,
+  useConnectors,
+  useConnectorTools,
+  useRegistrySearch,
+} from "./connectors.ts";
+export { PlugboardProvider, type PlugboardProviderProps, usePlugboardClient } from "./provider.tsx";
+export type { MutationState, QueryResult } from "./query.ts";
