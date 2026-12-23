@@ -117,3 +117,28 @@ test("a failed load is tried again the next time the key is asked for", async ()
   expect(calls).toBe(2);
   expect(cache.getSnapshot("/a")).toMatchObject({ data: "ok", error: undefined });
 });
+
+describe("garbage collection", () => {
+  test("drops an entry nothing has shown for gcTime and keeps one that is shown again", async () => {
+    vi.useFakeTimers();
+    try {
+      const load = vi.fn(async (key: string) => key);
+      const cache = new QueryCache(load, 1000);
+      const stopA = cache.subscribe("/a", () => {});
+      const stopB = cache.subscribe("/b", () => {});
+      await Promise.all([cache.ensure("/a"), cache.ensure("/b")]);
+      stopA();
+      stopB();
+      vi.advanceTimersByTime(500);
+      cache.subscribe("/b", () => {});
+      vi.advanceTimersByTime(1000);
+      expect(cache.size).toBe(1);
+      expect(cache.getSnapshot("/b").data).toBe("/b");
+      expect(cache.getSnapshot("/a")).toBe(PENDING);
+      await cache.ensure("/a");
+      expect(load).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

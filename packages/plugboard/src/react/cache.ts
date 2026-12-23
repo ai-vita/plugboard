@@ -2,7 +2,8 @@
 // `useSyncExternalStore`. Entries are keyed by route, that is the GET path with its query
 // string relative to `basePath` (`/connectors/con_1/tools`), so the key alone says what to
 // load. Mutations invalidate keys; invalidated entries that a component shows load again, and
-// the others load again the next time a component asks for them.
+// the others load again the next time a component asks for them. An entry no component has
+// shown for `gcTime` is dropped, so a search box does not keep every result it ever loaded.
 
 import { PlugboardClientError } from "./client.ts";
 
@@ -37,9 +38,14 @@ interface Entry {
   /** Bumped by every load and invalidation, so an answer that arrives late is dropped. */
   generation: number;
   inFlight: Promise<void> | null;
-  /** Loaded at least once and not invalidated since. */
+  /** Loaded successfully and not invalidated since. */
   fresh: boolean;
+  /** Drops the entry once nothing has shown it for `gcTime`. */
+  gcTimer: ReturnType<typeof setTimeout> | null;
 }
+
+/** How long an entry nothing shows is kept: five minutes, as in common query libraries. */
+export const DEFAULT_GC_TIME = 5 * 60_000;
 
 export type KeyMatcher = (key: string) => boolean;
 
@@ -56,15 +62,44 @@ export function keyPath(path: string): KeyMatcher {
 export class QueryCache {
   private readonly entries = new Map<string, Entry>();
 
-  constructor(private readonly load: (key: string) => Promise<unknown>) {}
+  constructor(
+    private readonly load: (key: string) => Promise<unknown>,
+    private readonly gcTime = DEFAULT_GC_TIME,
+  ) {}
 
   private entry(key: string): Entry {
     let entry = this.entries.get(key);
     if (!entry) {
-      entry = { state: PENDING, listeners: new Set(), generation: 0, inFlight: null, fresh: false };
+      entry = {
+        state: PENDING,
+        listeners: new Set(),
+        generation: 0,
+        inFlight: null,
+        fresh: false,
+        gcTimer: null,
+      };
       this.entries.set(key, entry);
     }
+    if (entry.gcTimer !== null) {
+      clearTimeout(entry.gcTimer);
+      entry.gcTimer = null;
+    }
     return entry;
+  }
+
+  private scheduleGc(key: string, entry: Entry): void {
+    if (entry.listeners.size > 0 || entry.gcTimer !== null) return;
+    entry.gcTimer = setTimeout(() => {
+      entry.gcTimer = null;
+      if (entry.listeners.size > 0 || this.entries.get(key) !== entry) return;
+      if (entry.inFlight) this.scheduleGc(key, entry);
+      else this.entries.delete(key);
+    }, this.gcTime);
+  }
+
+  /** How many keys the cache holds, for tests. */
+  get size(): number {
+    return this.entries.size;
   }
 
   private setState(entry: Entry, state: QueryState<unknown>): void {
@@ -77,6 +112,7 @@ export class QueryCache {
     entry.listeners.add(listener);
     return () => {
       entry.listeners.delete(listener);
+      this.scheduleGc(key, entry);
     };
   }
 
