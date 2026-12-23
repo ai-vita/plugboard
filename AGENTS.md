@@ -32,9 +32,15 @@ Guidance for coding agents and humans. Read this file, then [`docs/design/README
 
 ## Commands
 
-Set up by the scaffold issue; keep this list current:
+Node 22.12+ and pnpm through corepack (`corepack enable`). Keep this list current:
 
 - `pnpm install`
-- `pnpm typecheck`, `pnpm lint`, `pnpm test`
-- `pnpm --filter example dev`, `pnpm e2e`
-- `pnpm catalog:check [id…]`
+- `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`
+- `pnpm format`: Biome fixes formatting and import order
+- `pnpm registry:build`: builds the shadcn registry into `registry/public/r`
+- `pnpm test:mysql`: Drizzle tests against MySQL, with `PLUGBOARD_TEST_MYSQL_URL` set (CI runs it on a MySQL 8 service)
+
+Added by later issues:
+
+- `pnpm --filter example dev`, `pnpm e2e` (#11)
+- `pnpm catalog:check [id…]` (#36)
