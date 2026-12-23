@@ -6,7 +6,7 @@ One npm package, `plugboard`, with four subpath exports:
 
 | Export | Contents | Depends on |
 |---|---|---|
-| `plugboard` | Server core: config, HTTP handler `(Request) => Promise<Response>`, `caps.api.*`, `caps.runtime`, OAuth provider, encryption, curated catalog, MCP gateway | MCP SDK v2, undici, ipaddr.js, zod, yaml |
+| `plugboard` | Server core: config, HTTP handler `(Request) => Promise<Response>`, `caps.api.*`, `caps.runtime`, OAuth provider, encryption, curated catalog, MCP gateway, `resolveTier` ([connections.md](connections.md) §3) | MCP SDK v2, undici, ipaddr.js, zod, yaml |
 | `plugboard/drizzle` | Drizzle table definitions for Postgres and MySQL and the `Store` implementation | drizzle-orm (peer) |
 | `plugboard/react` | React hooks over the HTTP API | react (peer) |
 | `plugboard/tanstack-ai` | TanStack harness plugin | `@tanstack/ai-mcp`, `@tanstack/ai-skills`, `@tanstack/ai-harness` (peers) |

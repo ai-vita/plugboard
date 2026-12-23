@@ -31,6 +31,10 @@ Each tool's tier is resolved by `resolveTier(policy, tool)`:
 2. else `policy.default` if set;
 3. else `allow` if `tool.annotations.readOnlyHint === true`, otherwise `ask`.
 
+`resolveTier` is pure and lives in `src/core/tool-policy.ts`; the runtime and the gateway use it, and `plugboard` exports it for host server code (the policy UI reads each tool's tier from `GET /connectors/:id/tools`). It reads only own keys of `policy.tools` (a tool named `constructor` never picks up an inherited property), and a `tools` entry or `default` whose value is not a tier counts as unset.
+
+Keys of `policy.tools` must be non-empty and contain no NUL (Postgres jsonb cannot store it). A `__proto__` key is rejected with `validation`, because zod's record parser would otherwise drop it silently. Any other name is accepted, known to the tool cache or not.
+
 Through the gateway, which cannot pause for approval, Ask relies on the client's own confirmation unless the admin hides Ask tools there ([gateway.md](gateway.md) §4).
 
-Admins set the policy with `PUT /connectors/:id/policy`. Unknown tool names in `policy.tools` are kept, so a tool that disappears and comes back keeps its tier. `readOnlyHint` is declared by the server, not verified; it only sets the default and an admin can override it.
+Admins set the policy with `PUT /connectors/:id/policy`, which replaces the whole policy (an empty object returns every tool to the rule above); `caps.api.connectors.setPolicy` validates its input itself, because host code calls it without the handler. Unknown tool names in `policy.tools` are kept, so a tool that disappears and comes back keeps its tier. `readOnlyHint` is declared by the server, not verified; it only sets the default and an admin can override it.
