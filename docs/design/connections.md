@@ -31,7 +31,9 @@ Each tool's tier is resolved by `resolveTier(policy, tool)`:
 2. else `policy.default` if set;
 3. else `allow` if `tool.annotations.readOnlyHint === true`, otherwise `ask`.
 
-`resolveTier` is pure and lives in `src/core/tool-policy.ts`, exported from `plugboard` so the runtime, the gateway and host UI code share it. It reads only own keys of `policy.tools` (a tool named `constructor` never picks up an inherited property), and a stored value that is not a tier counts as unset. The JSON parser drops a `__proto__` key, so a tool with that name cannot have a tier of its own and follows steps 2 and 3.
+`resolveTier` is pure and lives in `src/core/tool-policy.ts`; the runtime and the gateway use it, and `plugboard` exports it for host server code (the policy UI reads each tool's tier from `GET /connectors/:id/tools`). It reads only own keys of `policy.tools` (a tool named `constructor` never picks up an inherited property), and a `tools` entry or `default` whose value is not a tier counts as unset.
+
+Keys of `policy.tools` must be non-empty and contain no NUL (Postgres jsonb cannot store it). A `__proto__` key is rejected with `validation`, because zod's record parser would otherwise drop it silently. Any other name is accepted, known to the tool cache or not.
 
 Through the gateway, which cannot pause for approval, Ask relies on the client's own confirmation unless the admin hides Ask tools there ([gateway.md](gateway.md) §4).
 
