@@ -81,23 +81,34 @@ describe("connectUpstream", () => {
     expect((await listToolDefs(client)).length).toBeGreaterThan(0);
   });
 
-  test("never adds credential headers to another origin", async () => {
-    const seen: [string, string | null][] = [];
+  test("never adds credential headers to another origin, and uses mcp only for the endpoint", async () => {
+    const seen: [string, string | null, string][] = [];
     const spy = {
-      fetch: async (input: string | URL, init: RequestInit) => {
-        seen.push([String(input), new Headers(init.headers).get("x-api-key")]);
+      fetch: async (input: string | URL, init: RequestInit & { purpose: string }) => {
+        seen.push([String(input), new Headers(init.headers).get("x-api-key"), init.purpose]);
         return new Response("{}");
       },
     };
     const upstream = createUpstreamFetch(spy, new URL("https://mcp.example.com/mcp"), {
       headers: { "X-API-Key": "secret" },
     });
-    await upstream("https://mcp.example.com/mcp", {});
+    await upstream("https://mcp.example.com/mcp?session=1", {});
+    await upstream("https://mcp.example.com/.well-known/oauth-authorization-server", {});
     await upstream("https://auth.example.com/token", {});
     expect(seen).toEqual([
-      ["https://mcp.example.com/mcp", "secret"],
-      ["https://auth.example.com/token", null],
+      ["https://mcp.example.com/mcp?session=1", "secret", "mcp"],
+      ["https://mcp.example.com/.well-known/oauth-authorization-server", "secret", "discovery"],
+      ["https://auth.example.com/token", null, "discovery"],
     ]);
+  });
+
+  test("a signal aborts the client's requests", async () => {
+    fixture = await startMcpServer({ auth: "none" });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      connectUpstream(deps, { url: fixture.mcpUrl }, {}, { signal: controller.signal }),
+    ).rejects.toThrow();
   });
 
   test("passes the checked fetch's blocked_url through", async () => {

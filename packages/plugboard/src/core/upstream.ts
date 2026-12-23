@@ -34,6 +34,8 @@ export interface UpstreamCredentials {
 export interface ConnectUpstreamOptions {
   /** Sees every response the transport receives, before the SDK reads it (auth detection). */
   onResponse?(response: Response): void;
+  /** Aborts every request of this client, for callers that bound best-effort work. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -62,9 +64,16 @@ export async function connectUpstream(
   return client;
 }
 
+/** The connector's MCP endpoint itself: same origin and path, whatever the query. */
+function isEndpoint(target: URL, connectorUrl: URL): boolean {
+  return target.origin === connectorUrl.origin && target.pathname === connectorUrl.pathname;
+}
+
 /**
- * The transport's fetch: the checked fetch with purpose `mcp`, plus the credential headers on
- * requests to the connector URL's origin only.
+ * The transport's fetch: the checked fetch, with purpose `mcp` for the connector's endpoint and
+ * `discovery` for everything else the SDK fetches through it (OAuth discovery, registration and
+ * token requests when an auth provider is set, security.md §1). Credential headers go only to
+ * the connector URL's origin.
  */
 export function createUpstreamFetch(
   deps: Pick<ModuleDeps, "fetch">,
@@ -78,7 +87,13 @@ export function createUpstreamFetch(
     if (credentials.headers && target.origin === connectorUrl.origin) {
       for (const [name, value] of Object.entries(credentials.headers)) headers.set(name, value);
     }
-    const response = await deps.fetch(target, { ...init, headers, purpose: "mcp" });
+    const signals = [init?.signal, options.signal].filter((x): x is AbortSignal => !!x);
+    const response = await deps.fetch(target, {
+      ...init,
+      headers,
+      ...(signals.length > 0 && { signal: AbortSignal.any(signals) }),
+      purpose: isEndpoint(target, connectorUrl) ? "mcp" : "discovery",
+    });
     options.onResponse?.(response);
     return response;
   };
@@ -133,11 +148,14 @@ export function toToolDef(tool: Tool): ToolDef {
 const MAX_TOOL_PAGES = 50;
 
 /** Lists every tool of a connected client, following `nextCursor`. */
-export async function listToolDefs(client: McpClient): Promise<ToolDef[]> {
+export async function listToolDefs(client: McpClient, signal?: AbortSignal): Promise<ToolDef[]> {
   const tools: ToolDef[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_TOOL_PAGES; page++) {
-    const result = await client.listTools(cursor === undefined ? {} : { cursor });
+    const result = await client.listTools(
+      cursor === undefined ? {} : { cursor },
+      signal ? { signal } : undefined,
+    );
     tools.push(...result.tools.map(toToolDef));
     cursor = result.nextCursor;
     if (!cursor) return tools;
