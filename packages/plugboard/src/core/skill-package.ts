@@ -2,11 +2,12 @@
 // storing a validated file set as a new skill. Owned by the skills storage issue (#19); the skill
 // sources (#20) validate GitHub and zip installs with the same functions.
 
-import { parseDocument } from "yaml";
+import { isMap, isScalar, parseDocument, type YAMLMap } from "yaml";
 import { z } from "zod";
 import { PlugboardError } from "./errors.ts";
 import type { ModuleDeps } from "./module.ts";
-import type { Context, Skill, SkillRef, SkillSource } from "./types.ts";
+import { skillRef } from "./store.ts";
+import type { Context, Skill, SkillSource } from "./types.ts";
 import type { SkillView } from "./views.ts";
 
 const MB = 1024 * 1024;
@@ -17,6 +18,8 @@ export const SKILL_LIMITS = {
   fileBytes: MB,
   files: 500,
   pathLength: 512,
+  /** The YAML block of SKILL.md, checked before parsing so a huge block cannot stall the parser. */
+  frontmatterBytes: 64 * 1024,
 } as const;
 
 export const SKILL_MD = "SKILL.md";
@@ -71,6 +74,15 @@ function hasUnstorableChars(value: string): boolean {
   return false;
 }
 
+/** C0 controls other than tab, line feed and carriage return. */
+function hasTextControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c <= 0x1f && c !== 0x09 && c !== 0x0a && c !== 0x0d) return true;
+  }
+  return false;
+}
+
 /** C0 controls, DEL and C1 controls. */
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
@@ -98,6 +110,8 @@ export function skillPathProblem(path: string): string | null {
   for (const segment of path.split("/")) {
     if (segment === "") return "Path has an empty segment";
     if (segment === "." || segment === "..") return "Path has a . or .. segment";
+    // MySQL's PAD SPACE collation treats `SKILL.md ` as `SKILL.md`, and Windows drops the space.
+    if (segment.endsWith(" ")) return "A path segment cannot end with a space";
   }
   return null;
 }
@@ -133,15 +147,17 @@ const frontmatterString = (field: string) =>
     .string({
       error: (issue) => (issue.code === "invalid_type" ? `${field} must be a string` : undefined),
     })
-    .refine((s) => !hasUnstorableChars(s), {
-      message: `${field} has a NUL character or invalid Unicode`,
+    .refine((s) => !hasUnstorableChars(s) && !hasTextControlChars(s), {
+      message: `${field} has control characters or invalid Unicode`,
     });
 
 const frontmatterSchema = z.strictObject({
   name: frontmatterString("name").min(1).max(64).regex(SKILL_NAME_RE, {
     message: "name must be lowercase letters, digits and single inner hyphens (Agent Skills spec)",
   }),
-  description: frontmatterString("description").min(1).max(1024),
+  description: frontmatterString("description")
+    .max(1024)
+    .refine((s) => s.trim() !== "", { message: "description must not be empty" }),
   license: frontmatterString("license").optional(),
   compatibility: frontmatterString("compatibility").max(500).optional(),
   metadata: z
@@ -151,6 +167,25 @@ const frontmatterSchema = z.strictObject({
     .optional(),
   "allowed-tools": frontmatterString("allowed-tools").optional(),
 });
+
+/**
+ * Keys of a frontmatter map must be plain strings, unique, and not `__proto__`. Checked on the
+ * YAML nodes because the parser's own duplicate check is quadratic in the number of keys.
+ */
+function mapKeyProblem(
+  map: YAMLMap,
+  where: IssuePath,
+): { path: IssuePath; message: string } | null {
+  const seen = new Set<string>();
+  for (const pair of map.items) {
+    const key = isScalar(pair.key) ? pair.key.value : undefined;
+    if (typeof key !== "string") return { path: where, message: "keys must be plain strings" };
+    if (key === "__proto__") return { path: where, message: "__proto__ is not an allowed key" };
+    if (seen.has(key)) return { path: [...where, key], message: `duplicate key ${key}` };
+    seen.add(key);
+  }
+  return null;
+}
 
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 
@@ -184,9 +219,19 @@ export function parseSkillMd(
   const match = FRONTMATTER_RE.exec(text);
   if (!match) return fail("must start with a --- frontmatter block closed by a --- line");
 
-  const doc = parseDocument(match[1] ?? "", { version: "1.2", schema: "core", uniqueKeys: true });
+  const block = match[1] ?? "";
+  if (block.length > SKILL_LIMITS.frontmatterBytes) {
+    return fail("frontmatter is longer than 64 KB");
+  }
+  const doc = parseDocument(block, { version: "1.2", schema: "core", uniqueKeys: false });
   const yamlError = doc.errors[0];
   if (yamlError) return fail(`frontmatter is not valid YAML: ${yamlError.message.split("\n")[0]}`);
+  const contents = doc.contents;
+  if (!isMap(contents)) return fail("frontmatter must be a YAML mapping");
+  const metadata = contents.get("metadata", true);
+  const keyProblem =
+    mapKeyProblem(contents, []) ?? (isMap(metadata) ? mapKeyProblem(metadata, ["metadata"]) : null);
+  if (keyProblem) return fail(keyProblem.message, keyProblem.path);
   let data: unknown;
   try {
     data = doc.toJS({ maxAliasCount: 10 });
@@ -218,6 +263,8 @@ export function parseSkillMd(
  * Checks a whole file set before anything is written: paths, duplicates, file/directory clashes,
  * the limits of skills.md §6, and a valid `SKILL.md` at the root. Returns the frontmatter and the
  * total size. `issuePathOf(i)` locates file `i` in the caller's input for validation issues.
+ * Archive extraction must still enforce the limits while it streams (skills.md §6); this check
+ * runs once the files are in memory.
  */
 export function checkSkillFiles(
   files: readonly SkillFileInput[],
@@ -263,9 +310,7 @@ export function checkSkillFiles(
   return { frontmatter, sizeBytes };
 }
 
-export function skillRef(skill: Skill): SkillRef {
-  return { id: skill.id, orgId: skill.orgId, ownerUserId: skill.ownerUserId, name: skill.name };
-}
+export { skillRef };
 
 export function skillScope(skill: Pick<Skill, "ownerUserId">): SkillScope {
   return skill.ownerUserId === null ? "org" : "personal";
@@ -326,8 +371,9 @@ export async function createSkillFromFiles(
       await deps.config.skillFiles.write(ref, file.path, file.content);
     }
   } catch (error) {
-    await deps.config.skillFiles.delete(ref).catch(() => {});
+    // Row first, as in a delete, so a leftover row never points at missing files.
     await deps.store.skills.delete(skill.orgId, skill.id).catch(() => {});
+    await deps.config.skillFiles.delete(ref).catch(() => {});
     throw error;
   }
   return skill;

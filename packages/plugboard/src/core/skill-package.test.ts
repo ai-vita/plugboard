@@ -94,6 +94,12 @@ describe("parseSkillMd (skills.md §1)", () => {
     ["name: a\ndescription: d\nmetadata: just text", ["content", "metadata"]],
     ['name: a\ndescription: "nul \\0 here"', ["content", "description"]],
     ['name: a\ndescription: "lone \\uD800 surrogate"', ["content", "description"]],
+    ['name: a\ndescription: "bell \\a here"', ["content", "description"]],
+    ["name: a\ndescription: '   '", ["content", "description"]],
+    ["name: a\ndescription: d\nmetadata:\n  __proto__: x", ["content", "metadata"]],
+    ["name: a\ndescription: d\nmetadata:\n  ? [a, b]\n  : c", ["content", "metadata"]],
+    ["name: a\ndescription: d\nmetadata:\n  k: a\n  k: b", ["content", "metadata", "k"]],
+    ["name: a\ndescription: d\n1: x", ["content"]],
   ])("rejects %j", (frontmatter, path) => {
     const error = thrown(() => parseSkillMd(skillMd(frontmatter)));
     expect(error.code).toBe("validation");
@@ -122,6 +128,36 @@ describe("parseSkillMd (skills.md §1)", () => {
   test("rejects bytes that are not UTF-8", () => {
     const error = thrown(() => parseSkillMd(new Uint8Array([0x2d, 0x2d, 0x2d, 0x0a, 0xff])));
     expect(issues(error)[0]?.message).toBe("not UTF-8 text");
+  });
+
+  test("keeps multi-line descriptions", () => {
+    const fm = parseSkillMd(skillMd("name: a\ndescription: |\n  line one\n  \tline two"));
+    expect(fm.description).toBe("line one\n\tline two\n");
+  });
+
+  test("refuses a frontmatter block over 64 KB before parsing it", () => {
+    const keys = Array.from({ length: 20_000 }, (_, i) => `  k${i}: v`).join("\n");
+    const started = performance.now();
+    const error = thrown(() =>
+      parseSkillMd(skillMd(`name: a\ndescription: d\nmetadata:\n${keys}`)),
+    );
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(issues(error)[0]?.message).toBe("frontmatter is longer than 64 KB");
+  });
+
+  test("many keys or deep nesting within 64 KB parse quickly", () => {
+    const keys = Array.from({ length: 6_000 }, (_, i) => `  k${i}: v`).join("\n");
+    let started = performance.now();
+    const fm = parseSkillMd(skillMd(`name: a\ndescription: d\nmetadata:\n${keys}`));
+    expect(Object.keys(fm.metadata ?? {})).toHaveLength(6_000);
+    expect(performance.now() - started).toBeLessThan(1_000);
+
+    const deep = `${"[".repeat(30_000)}${"]".repeat(30_000)}`;
+    started = performance.now();
+    expect(thrown(() => parseSkillMd(skillMd(`name: a\ndescription: d\nx: ${deep}`))).code).toBe(
+      "validation",
+    );
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   test("limits YAML aliases", () => {
@@ -163,6 +199,8 @@ describe("skill paths (skills.md §6)", () => {
     "a\u007fb",
     "a\u0085b",
     "lone\uD800",
+    "SKILL.md ",
+    "dir /a.md",
     "x".repeat(513),
   ])("rejects %j", (path) => {
     expect(skillPathProblem(path)).not.toBeNull();
