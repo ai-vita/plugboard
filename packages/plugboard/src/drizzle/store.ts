@@ -311,8 +311,15 @@ function createStore(db: Db, t: Tables, ops: DialectOps, inTransaction: boolean)
   const skillById = (orgId: string, id: string) =>
     and(eq(t.skill.id, id), eq(t.skill.orgId, orgId)) as SQL;
 
-  async function findConnection(orgId: string, connectorId: string, owner: string | null) {
-    const [row] = await db
+  /** With `latest`, a locking read: the newest committed row, not a transaction's snapshot. */
+  async function findConnection(
+    db: Db,
+    orgId: string,
+    connectorId: string,
+    owner: string | null,
+    latest = false,
+  ) {
+    const query = db
       .select()
       .from(t.connection)
       .where(
@@ -322,6 +329,7 @@ function createStore(db: Db, t: Tables, ops: DialectOps, inTransaction: boolean)
           eq(t.connection.ownerKey, ownerKey(owner)),
         ),
       );
+    const [row] = await (latest ? query.for("share") : query);
     return row ? toConnection(row) : null;
   }
 
@@ -389,15 +397,9 @@ function createStore(db: Db, t: Tables, ops: DialectOps, inTransaction: boolean)
         const [row] = await db.select().from(t.connection).where(connectionById(orgId, id));
         return row ? toConnection(row) : null;
       },
-      find: findConnection,
+      find: (orgId, connectorId, ownerUserId) =>
+        findConnection(db, orgId, connectorId, ownerUserId),
       async upsertPending(row) {
-        const [connector] = await db
-          .select({ id: t.connector.id })
-          .from(t.connector)
-          .where(connectorById(row.orgId, row.connectorId));
-        if (!connector) throw notFound("connector");
-        const existing = await findConnection(row.orgId, row.connectorId, row.ownerUserId);
-        if (existing) return existing;
         const now = new Date();
         const values = {
           ...row,
@@ -409,12 +411,33 @@ function createStore(db: Db, t: Tables, ops: DialectOps, inTransaction: boolean)
           updatedAt: now,
         };
         try {
-          return toConnection(await unique((db) => ops.insert(db, t.connection, values)));
+          // The share lock on the connector keeps a concurrent connectors.delete from
+          // removing it between the check and the insert, which would orphan the row.
+          return await atomic(async (tx) => {
+            const [connector] = await tx
+              .select({ id: t.connector.id })
+              .from(t.connector)
+              .where(connectorById(row.orgId, row.connectorId))
+              .for("share");
+            if (!connector) throw notFound("connector");
+            const existing = await findConnection(tx, row.orgId, row.connectorId, row.ownerUserId);
+            if (existing) return existing;
+            return toConnection(await ops.insert(tx, t.connection, values));
+          });
         } catch (error) {
+          if (violatedUniqueIndex(error) !== "pb_connection_connector_owner_uq") throw error;
           // A concurrent call created the row first: return that one, as the contract says.
-          const winner = await findConnection(row.orgId, row.connectorId, row.ownerUserId);
+          // The read must be a locking one: in a MySQL transaction a plain read would see the
+          // snapshot from before the other call committed.
+          const winner = await findConnection(
+            db,
+            row.orgId,
+            row.connectorId,
+            row.ownerUserId,
+            true,
+          );
           if (winner) return winner;
-          throw error;
+          throw asConflict(error);
         }
       },
       async update(orgId, id, patch, expectedVersion) {

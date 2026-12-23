@@ -34,6 +34,21 @@ export function runDrizzleStoreTests(makeStore: () => Promise<Store>): void {
       expect(await store.connections.listByConnector("org_a", connector.id)).toHaveLength(1);
     });
 
+    test("concurrent upsertPending calls inside transactions return the same row", async () => {
+      const store = await makeStore();
+      const connector = await store.connectors.create(connectorRow());
+      const rows = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          store.transaction(async (tx) => {
+            await tx.connectors.get("org_a", connector.id); // takes a snapshot first
+            return tx.connections.upsertPending(connectionRow(connector.id, { ownerUserId: "u1" }));
+          }),
+        ),
+      );
+      expect(new Set(rows.map((r) => r.id)).size).toBe(1);
+      expect(await store.connections.listByConnector("org_a", connector.id)).toHaveLength(1);
+    });
+
     test("ids, slugs and names compare exactly, not by case", async () => {
       const store = await makeStore();
       const connector = await store.connectors.create(connectorRow());
