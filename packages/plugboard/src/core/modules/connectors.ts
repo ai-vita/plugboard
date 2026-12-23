@@ -9,6 +9,7 @@ import { assertAllowedUrl } from "../checked-fetch.ts";
 import { connectorView } from "../connector-view.ts";
 import { aad, encryptJson } from "../encrypted.ts";
 import { isPlugboardError, PlugboardError } from "../errors.ts";
+import { isReservedHeaderName } from "../headers.ts";
 import type { Module, ModuleDeps } from "../module.ts";
 import type * as s from "../schemas.ts";
 import { defaultSlug, isValidSlug, uniqueSlug } from "../tool-names.ts";
@@ -51,22 +52,6 @@ function clip(text: string, max: number): string {
 
 /** An RFC 9110 field name. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** Headers the HTTP stack or the MCP transport sets; a connector may not declare them. */
-const RESERVED_HEADERS = new Set([
-  "accept",
-  "connection",
-  "content-length",
-  "content-type",
-  "host",
-  "keep-alive",
-  "last-event-id",
-  "mcp-protocol-version",
-  "mcp-session-id",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade",
-]);
 
 /**
  * Header declarations come from admins and from registry publishers, and #6 and the runtime build
@@ -81,7 +66,8 @@ function checkHeaders(headers: readonly HeaderDecl[] | null | undefined): Header
       issues.push({ path: ["headers", i, "name"], code, message });
     const lower = h.name.toLowerCase();
     if (!HEADER_NAME.test(h.name)) issue("invalid_header_name", `"${h.name}" is not a header name`);
-    else if (RESERVED_HEADERS.has(lower)) issue("reserved_header", `${h.name} is set by Plugboard`);
+    else if (isReservedHeaderName(h.name))
+      issue("reserved_header", `${h.name} is set by Plugboard`);
     else if (seen.has(lower)) issue("duplicate_header", `${h.name} is declared twice`);
     seen.add(lower);
     for (const [, variable] of (h.value ?? "").matchAll(/\{([^{}]*)\}/g)) {

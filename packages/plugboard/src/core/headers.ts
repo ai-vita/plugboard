@@ -72,7 +72,11 @@ const RESERVED_NAMES = new Set([
   "user-agent",
 ]);
 
-const isReservedName = (name: string): boolean => {
+/**
+ * Whether a connector may not declare this header (auth.md §2). The connectors module checks
+ * declarations with it at install and edit (catalog.md §2.1), and connect checks them again.
+ */
+export const isReservedHeaderName = (name: string): boolean => {
   const lower = name.toLowerCase();
   return RESERVED_NAMES.has(lower) || lower.startsWith("proxy-") || lower.startsWith("sec-");
 };
@@ -133,7 +137,7 @@ function renderHeaderSet(
     const lower = decl.name.toLowerCase();
     let message: string | undefined;
     if (!FIELD_NAME.test(decl.name)) message = "Not a valid HTTP header name";
-    else if (isReservedName(decl.name)) message = "This header cannot be set by a connector";
+    else if (isReservedHeaderName(decl.name)) message = "This header cannot be set by a connector";
     else if (seen.has(lower)) message = "This header is declared twice";
     if (message) issues.push({ path: ["connector", "headers", index, "name"], message });
     seen.add(lower);
