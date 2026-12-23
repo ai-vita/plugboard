@@ -63,6 +63,7 @@ describe("parseCurated", () => {
     ["an id that is not a slug", [{ ...alpha, id: "Alpha" }]],
     ["an unknown auth type", [{ ...alpha, auth: "basic" }]],
     ["an http URL", [{ ...alpha, url: "http://alpha.example/mcp" }]],
+    ["an unknown key", [{ ...alpha, verified: true }]],
     ["a duplicate id", [alpha, { ...beta, id: "alpha" }]],
     ["something other than an array", { entries: [] }],
   ])("refuses %s", (_, input) => {
@@ -118,6 +119,30 @@ describe("mergeCatalog", () => {
     );
     expect(error.issues).toMatchObject([
       { code: "unrecognized_keys", keys: ["titel"], path: ["catalog", "override", "alpha"] },
+    ]);
+  });
+
+  test("an id change and an unknown key in one override are both reported", () => {
+    const error = configError(() =>
+      mergeCatalog(curated, { override: { alpha: { id: "other", titel: "A" } as never } }),
+    );
+    expect(error.issues.map((i) => i.path)).toEqual([
+      ["catalog", "override", "alpha", "id"],
+      ["catalog", "override", "alpha"],
+    ]);
+  });
+
+  test("host URLs must be https unless private networks are allowed", () => {
+    const http = "http://127.0.0.1:4000/mcp";
+    const host = { override: { alpha: { url: http } }, add: [{ ...gamma, url: http }] };
+    expect(configError(() => mergeCatalog(curated, host)).issues.map((i) => i.path)).toEqual([
+      ["catalog", "override", "alpha", "url"],
+      ["catalog", "add", 0, "url"],
+    ]);
+    expect(mergeCatalog(curated, host, { allowHttp: true }).map((e) => e.url)).toEqual([
+      http,
+      beta.url,
+      http,
     ]);
   });
 
@@ -213,5 +238,25 @@ describe("plugboard()", () => {
   test("an invalid config.catalog fails at startup", () => {
     // catalog.json may be empty, so the clash is between two added entries.
     expect(() => plugboard(config({ add: [gamma, gamma] }))).toThrow(PlugboardConfigError);
+  });
+
+  test("an added entry with a key CatalogEntry does not have fails at startup", () => {
+    const error = configError(() =>
+      plugboard(config({ add: [{ ...gamma, requiresPreregistredClient: true } as never] })),
+    );
+    expect(error.issues).toMatchObject([
+      {
+        code: "unrecognized_keys",
+        keys: ["requiresPreregistredClient"],
+        path: ["catalog", "add", 0],
+      },
+    ]);
+  });
+
+  test("an invalid nested field of an added entry names its path", () => {
+    const error = configError(() =>
+      plugboard(config({ add: [{ ...beta, headers: [{ name: "" }] }] })),
+    );
+    expect(error.issues[0]?.path).toEqual(["catalog", "add", 0, "headers", 0, "name"]);
   });
 });

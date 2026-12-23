@@ -36,15 +36,16 @@ Results are not cached. Installing one creates a connector with `source: "regist
 
 `catalog.json` is a JSON array of `CatalogEntry` in `packages/plugboard/src/core`. `loadCatalog(config)` (`src/core/catalog.ts`) checks it and merges `config.catalog`; `plugboard()` calls it once at startup and modules read the result as `deps.catalog`, a frozen array.
 
-- **Curated entries** must be valid `CatalogEntry` objects with an https URL and unique ids. A failure is a bug in the package and throws an `Error`.
+- **Curated entries** must be valid `CatalogEntry` objects with an https URL, no unknown keys and unique ids. A failure is a bug in the package and throws an `Error`.
 - **`disable`** hides curated entries by id. It does not hide the host's own entries (the host leaves those out of `add`).
-- **`override`** shallowly merges a partial entry into the curated entry of the same id (`{ ...curated, ...override }`). The merged entry must be a valid `CatalogEntry`, and a key that `CatalogEntry` does not have is refused. An override cannot change the id; to replace an entry under another id, disable it and add a new one.
+- **`override`** shallowly merges a partial entry into the curated entry of the same id (`{ ...curated, ...override }`). The merged entry must be a valid `CatalogEntry`. An override cannot change the id; to replace an entry under another id, disable it and add a new one.
 - **Unknown ids** in `disable` and `override`, and an override of a disabled entry, are ignored, so a host config keeps working when a release renames or removes a curated entry.
-- **`add`** appends the host's entries. An added id must not be a curated id that is still listed (one that is disabled may be reused, which replaces that entry) or another added id.
+- **`add`** appends the host's entries. An added id must not be a curated id that is still listed or another added id; a disabled curated id may be reused, and that entry is listed with the host's entries.
+- **Host entries** (added entries and overridden curated ones) must not have a key that `CatalogEntry` lacks, so a misspelt field fails instead of being dropped, and their URL must be https unless `dangerouslyAllowPrivateNetwork` is set, because the checked fetch would refuse it anyway ([security.md](security.md) §1).
 - **Order:** curated entries in `catalog.json` order, then the host's entries in `add` order.
-- **Errors:** an invalid override or a clashing id throws `PlugboardConfigError` from `plugboard()`, with every issue at once and paths under `catalog.override.<id>` or `catalog.add.<index>`.
+- **Errors:** an invalid entry, override or clashing id throws `PlugboardConfigError` from `plugboard()`, with every issue at once and paths under `catalog.override.<id>` or `catalog.add.<index>`.
 
-`GET /catalog?q` and `caps.api.catalog.list` return the entries whose id, title, description or tags contain every whitespace-separated term of `q`, ignoring case, in catalog order. An empty or absent `q` returns every entry. Search does not match URLs.
+`GET /catalog?q` and `caps.api.catalog.list` return copies of the entries whose id, title, description or tags contain every whitespace-separated term of `q`, ignoring case, in catalog order. An empty or absent `q` returns every entry. Search does not match URLs.
 
 ## 2. Installing a connector and detecting auth
 

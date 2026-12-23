@@ -3,44 +3,32 @@
 
 import { z } from "zod";
 import curatedEntries from "./catalog.json" with { type: "json" };
+import { strictCatalogEntrySchema } from "./catalog-entry.ts";
 import type { PlugboardConfig, ResolvedConfig } from "./config.ts";
 import { PlugboardConfigError } from "./resolve-config.ts";
-import { catalogEntrySchema } from "./schemas.ts";
 import type { CatalogEntry } from "./types.ts";
 
 type Issue = z.core.$ZodIssue;
-
-/** Every key of `CatalogEntry`, so a misspelt override key is refused instead of ignored. */
-const ENTRY_KEYS: Record<keyof CatalogEntry, true> = {
-  id: true,
-  title: true,
-  description: true,
-  url: true,
-  iconUrl: true,
-  homepage: true,
-  auth: true,
-  headers: true,
-  requiresPreregisteredClient: true,
-  sharing: true,
-  tags: true,
-};
 
 /**
  * The curated entries of `catalog.json` merged with `config.catalog`, frozen. `plugboard()` calls
  * it once at startup, so an invalid `config.catalog` throws `PlugboardConfigError` there.
  */
 export function loadCatalog(config: ResolvedConfig): readonly CatalogEntry[] {
-  return mergeCatalog(parseCurated(curatedEntries), config.catalog);
+  return mergeCatalog(parseCurated(curatedEntries), config.catalog, {
+    allowHttp: config.dangerouslyAllowPrivateNetwork,
+  });
 }
 
 /**
- * Checks the bundled entries: each a valid `CatalogEntry` with an https URL (catalog.md §1), ids
- * unique. A failure is a bug in the package, not in the host's config, so it is a plain Error.
+ * Checks the bundled entries: each a valid `CatalogEntry` with an https URL and no unknown keys
+ * (catalog.md §1), ids unique. A failure is a bug in the package, not in the host's config, so it
+ * is a plain Error.
  */
 export function parseCurated(input: unknown): CatalogEntry[] {
   const curatedSchema = z
     .array(
-      catalogEntrySchema.refine((e) => e.url.startsWith("https://"), {
+      strictCatalogEntrySchema.refine((e) => e.url.startsWith("https://"), {
         message: "curated entries need an https URL",
         path: ["url"],
       }),
@@ -60,16 +48,29 @@ export function parseCurated(input: unknown): CatalogEntry[] {
 /**
  * The merge rules of catalog.md §1.3: drop disabled curated entries, apply overrides to the
  * remaining curated entries, then append the host's own entries. Unknown ids in `disable` and
- * `override` are ignored, so a host config keeps working when a release removes an entry.
+ * `override` are ignored, so a host config keeps working when a release removes an entry. The
+ * host's URLs must be https unless `allowHttp` (`dangerouslyAllowPrivateNetwork`) is set, because
+ * the checked fetch would refuse them anyway (security.md §1).
  */
 export function mergeCatalog(
   curated: readonly CatalogEntry[],
   hostConfig: PlugboardConfig["catalog"],
+  { allowHttp = false }: { allowHttp?: boolean } = {},
 ): readonly CatalogEntry[] {
   const { add = [], override = {}, disable = [] } = hostConfig ?? {};
   const disabled = new Set(disable);
   const issues: Issue[] = [];
   const entries: CatalogEntry[] = [];
+  const checkUrl = (entry: CatalogEntry, path: PropertyKey[]) => {
+    if (allowHttp || entry.url.startsWith("https://")) return true;
+    issues.push({
+      code: "custom",
+      path: [...path, "url"],
+      message: "catalog entries need an https URL unless dangerouslyAllowPrivateNetwork is set",
+      input: entry.url,
+    });
+    return false;
+  };
 
   for (const entry of curated) {
     if (disabled.has(entry.id)) continue;
@@ -79,45 +80,38 @@ export function mergeCatalog(
       continue;
     }
     const path = ["catalog", "override", entry.id];
-    if (patch.id !== undefined && patch.id !== entry.id) {
+    const idChanged = patch.id !== undefined && patch.id !== entry.id;
+    if (idChanged) {
       issues.push({
         code: "custom",
         path: [...path, "id"],
         message: "an override cannot change the entry id; disable it and add a new entry",
         input: patch.id,
       });
-      continue;
     }
-    const unknownKeys = Object.keys(patch).filter((k) => !Object.hasOwn(ENTRY_KEYS, k));
-    if (unknownKeys.length > 0) {
-      issues.push({
-        code: "unrecognized_keys",
-        keys: unknownKeys,
-        path,
-        message: `unknown catalog entry keys: ${unknownKeys.join(", ")}`,
-        input: patch,
-      });
-      continue;
+    const merged = strictCatalogEntrySchema.safeParse({ ...entry, ...patch, id: entry.id });
+    if (!merged.success) {
+      issues.push(...merged.error.issues.map((i) => ({ ...i, path: [...path, ...i.path] })));
+    } else if (checkUrl(merged.data, path) && !idChanged) {
+      entries.push(merged.data);
     }
-    const merged = catalogEntrySchema.safeParse({ ...entry, ...patch, id: entry.id });
-    if (merged.success) entries.push(merged.data);
-    else issues.push(...merged.error.issues.map((i) => ({ ...i, path: [...path, ...i.path] })));
   }
 
   // Every curated id that is not disabled, even one whose override failed above.
   const taken = new Set(curated.filter((e) => !disabled.has(e.id)).map((e) => e.id));
   add.forEach((entry, i) => {
+    const path = ["catalog", "add", i];
     if (taken.has(entry.id)) {
       issues.push({
         code: "custom",
-        path: ["catalog", "add", i, "id"],
+        path: [...path, "id"],
         message: `catalog id "${entry.id}" is already taken; use override, or disable the curated entry first`,
         input: entry.id,
       });
       return;
     }
     taken.add(entry.id);
-    entries.push(entry);
+    if (checkUrl(entry, path)) entries.push(entry);
   });
 
   if (issues.length > 0) throw new PlugboardConfigError(issues);
