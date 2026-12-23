@@ -43,7 +43,4 @@ Node 22.12+ and pnpm through corepack (`corepack enable`). Keep this list curren
 - `pnpm dev`: runs the example app (`examples/nextjs`) on http://localhost:3000 with no other services
 - `pnpm e2e`: Playwright against a production build of the example; run `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium` once first
 - `pnpm --filter @ai-vita/plugboard-example db:generate`: writes a migration after a change to the example's Drizzle schema
-
-Added by later issues:
-
-- `pnpm catalog:check [id…]` (#36)
+- `pnpm catalog:check [id…]`: checks curated catalog entries against their real servers without credentials ([catalog.md](docs/design/catalog.md) §1.1); needs network access, and the Catalog check workflow runs it on pull requests that change `catalog.json`
