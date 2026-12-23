@@ -1,6 +1,6 @@
 {
   "name": "plugboard",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Embeddable capability layer for AI agents: remote MCP connectors, Agent Skills and an MCP gateway",
   "keywords": [
     "mcp",
