@@ -1,0 +1,56 @@
+name: Catalog check
+
+# Runs `pnpm catalog:check` against the real vendor servers (catalog.md §1.1). It needs open
+# network access, so it is a workflow of its own: CI's unit tests stay offline.
+on:
+  pull_request:
+    paths:
+      - packages/plugboard/src/core/catalog.json
+      - packages/plugboard/scripts/catalog-check*.ts
+      # What the check runs through: a change here can break entries that passed.
+      - packages/plugboard/src/core/catalog*.ts
+      - packages/plugboard/src/core/checked-fetch.ts
+      - packages/plugboard/src/core/upstream.ts
+      - packages/plugboard/src/core/header-declarations.ts
+      - pnpm-lock.yaml
+      - .github/workflows/catalog.yml
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: Catalog ids to check, separated by spaces (empty checks every entry)
+        required: false
+        default: ""
+
+concurrency:
+  group: catalog-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check curated entries against their servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The ids reach the script through an environment variable, never as code, and only as
+      # catalog ids after `--`, so a dispatch cannot pass options such as --catalog.
+      - run: |
+          set -f
+          if [[ ! "$IDS" =~ ^[a-z0-9\ -]*$ ]]; then
+            echo "ids must be catalog ids separated by spaces" >&2
+            exit 2
+          fi
+          pnpm catalog:check -- $IDS
+        env:
+          IDS: ${{ inputs.ids }}
