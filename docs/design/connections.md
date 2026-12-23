@@ -31,6 +31,8 @@ Each tool's tier is resolved by `resolveTier(policy, tool)`:
 2. else `policy.default` if set;
 3. else `allow` if `tool.annotations.readOnlyHint === true`, otherwise `ask`.
 
+`resolveTier` is pure and lives in `src/core/tool-policy.ts`, exported from `plugboard` so the runtime, the gateway and host UI code share it. It reads only own keys of `policy.tools` (a tool named `constructor` never picks up an inherited property), and a stored value that is not a tier counts as unset. The JSON parser drops a `__proto__` key, so a tool with that name cannot have a tier of its own and follows steps 2 and 3.
+
 Through the gateway, which cannot pause for approval, Ask relies on the client's own confirmation unless the admin hides Ask tools there ([gateway.md](gateway.md) §4).
 
-Admins set the policy with `PUT /connectors/:id/policy`. Unknown tool names in `policy.tools` are kept, so a tool that disappears and comes back keeps its tier. `readOnlyHint` is declared by the server, not verified; it only sets the default and an admin can override it.
+Admins set the policy with `PUT /connectors/:id/policy`, which replaces the whole policy (an empty object returns every tool to the rule above); `caps.api.connectors.setPolicy` validates its input itself, because host code calls it without the handler. Unknown tool names in `policy.tools` are kept, so a tool that disappears and comes back keeps its tier. `readOnlyHint` is declared by the server, not verified; it only sets the default and an admin can override it.
