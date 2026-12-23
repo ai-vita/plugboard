@@ -69,13 +69,13 @@ Pending flow state lives in a cookie, not a table, so multiple instances and ser
 | `clientMetadata` | the CIMD document's fields (§1.2) plus `application_type: "web"` | same |
 | `clientInformation()` | the cookie's client (§1.2), issuer-stamped | the recorded `secrets.client`, issuer-stamped, so the SDK never needs to save it |
 | `saveClientInformation()` | updates the cookie's client (DCR result or issuer stamp) | never reached: runtime does not register clients |
-| `state()` | the flow's `state` | – |
+| `state()` | the flow's `state` | – (not implemented) |
 | `saveCodeVerifier()` / `codeVerifier()` | cookie | – |
 | `saveDiscoveryState()` / `discoveryState()` | the two URLs in the cookie; the full state in memory for the current request | cached per process, per connection |
 | `tokens()` | – | latest tokens from the store (waits for an in-process refresh, §3.3) |
 | `saveTokens()` | at the callback, written with the rest of step 5 | compare-and-swap (§3.3) |
-| `redirectToAuthorization()` | records the URL | throws `auth_required { reason: needs_reauth }` |
-| `invalidateCredentials(scope)` | throws, so the SDK never retries the code exchange with the same single-use code | `tokens`/`all`: §3.3; `client`: set `needs_reauth` and throw `auth_required { needs_reauth }`; `discovery`: clear the cached discovery state; `verifier`: nothing |
+| `redirectToAuthorization()` | records the URL | throws `auth_required { reason: needs_reauth }`; sets `status: needs_reauth` only when the stored tokens have no refresh token (a failed refresh for a network or server error, or a step-up for more scope, leaves the grant alone) |
+| `invalidateCredentials(scope)` | throws, so the SDK never retries the code exchange with the same single-use code | `tokens`/`all`/`client`: the token comparison of §3.3 (for `client` too, so a client change by a new connect is not marked dead); `discovery`: clear the cached discovery state; `verifier`: nothing |
 
 ### 1.5 Account label
 
@@ -125,5 +125,10 @@ Many vendors rotate single-use refresh tokens; two processes refreshing the same
 - **Saving.** `saveTokens(newTokens)` writes with compare-and-swap on the `version` the provider read. On a mismatch, re-read the row: if its stored tokens deep-equal the tokens this provider started from, nothing else refreshed, so retry the write with the new version; otherwise another process refreshed first, so keep the stored tokens and drop ours.
 - **One refresh per process.** The runtime provider keeps a per-connection promise while a refresh is running: `tokens()` and other requests for that connection wait for it and then read the stored result.
 - **Invalidation.** `invalidateCredentials("tokens" | "all")` never deletes. It re-reads the row and compares tokens, not versions: if the stored tokens differ from the ones the failing request used, another process already refreshed and the request is retried once with them; if they are the same, set `status: needs_reauth` and throw `auth_required { reason: needs_reauth }` from `invalidateCredentials` itself. It must throw rather than return: after it returns, the SDK retries with `tokens()`, which would refresh again with the dead token and surface a raw `OAuthError` instead of `auth_required`.
+
+- **Where a run starts.** The SDK's `auth()` calls `clientInformation(ctx)` once per run before it uses any credential, so the runtime provider takes the connection's in-process refresh there and reads the row once: the client and the tokens the run starts from come from the same read. The run ends at `saveTokens`, `invalidateCredentials` or `redirectToAuthorization`. A run that ends any other way (an OAuth error the SDK rethrows) holds the others for at most 20 seconds, longer than any token request may take (security.md §1).
+- **Already failed requests.** A request that got a 401 with the old token while another request refreshed runs its own `auth()` after the refresh, which refreshes once more with the stored (newest) refresh token. That costs a token request but is never refused.
+- **Saving revives.** A successful `saveTokens` also sets `status: active`: the authorization server just issued tokens for the stored grant. This covers the window where another process got `invalid_grant` for the same refresh token before this one saved and marked the connection `needs_reauth`; that other caller gets `auth_required` once. A run that starts on a row already in `needs_reauth` throws `auth_required` at once instead of asking the authorization server again.
+- **Disconnected.** A row deleted during a run is never recreated by the runtime: `saveTokens` drops its tokens, and every other path throws `auth_required { reason: not_connected }`.
 
 Required test: two `plugboard()` instances (separate in-process state) sharing one store, refreshing one connection at the same time against the fixture server with rotating refresh tokens, leave the connection active with the newest tokens. A label rename during a refresh keeps the new tokens.

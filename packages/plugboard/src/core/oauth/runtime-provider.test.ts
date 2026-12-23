@@ -1,0 +1,548 @@
+// Integration tests for the runtime-mode OAuth provider (#7, auth.md §1.4 and §3.3) against the
+// fixture MCP server and an authorization server with single-use rotating refresh tokens.
+
+import {
+  type AuthServer,
+  type AuthServerOptions,
+  followAuthorization,
+  type McpFixture,
+  startAuthServer,
+  startMcpServer,
+} from "@ai-vita/plugboard-fixtures";
+import type { StoredOAuthTokens } from "@modelcontextprotocol/client";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { createCheckedFetch } from "../checked-fetch.ts";
+import type { Caps, PlugboardConfig } from "../config.ts";
+import { createCrypto } from "../crypto.ts";
+import { aad, decryptJson, encryptJson } from "../encrypted.ts";
+import { isAuthRequired, PlugboardError } from "../errors.ts";
+import { createMemoryStore } from "../memory-store.ts";
+import { plugboard } from "../plugboard.ts";
+import { resolveConfig } from "../resolve-config.ts";
+import type { Store } from "../store.ts";
+import { connectorRow } from "../testing/store-contract.ts";
+import type {
+  CheckedFetch,
+  Connection,
+  ConnectionSecrets,
+  Connector,
+  ConnectorClient,
+  Context,
+  McpClient,
+} from "../types.ts";
+import { connectUpstream, toUpstreamError } from "../upstream.ts";
+import { createRuntimeOAuth, type RuntimeOAuth, refreshGate } from "./runtime-provider.ts";
+
+const SECRET = "s".repeat(32);
+const crypto = createCrypto([SECRET]);
+const ORIGIN = "http://localhost:3000";
+const admin: Context = { userId: "u_admin", orgId: "org_a", role: "admin" };
+
+const closers: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  refreshGate.maxHoldMs = 20_000;
+  while (closers.length > 0) await closers.pop()?.();
+});
+
+interface Setup {
+  config: PlugboardConfig;
+  caps: Caps;
+  store: Store;
+  authServer: AuthServer;
+  mcp: McpFixture;
+  connector: Connector;
+}
+
+async function setup(authOptions: AuthServerOptions = {}): Promise<Setup> {
+  const store = createMemoryStore();
+  const authServer = await startAuthServer({ rotateRefreshTokens: true, ...authOptions });
+  closers.push(() => authServer.close());
+  const mcp = await startMcpServer({ auth: "oauth", authServer });
+  closers.push(() => mcp.close());
+  const config: PlugboardConfig = {
+    baseURL: ORIGIN,
+    secret: SECRET,
+    store,
+    getContext: async (req) => (req.headers.get("x-test-user") === "admin" ? admin : null),
+    connectUrl: (c) => `/connect/${c.slug}`,
+    dangerouslyAllowPrivateNetwork: true,
+  };
+  const caps = plugboard(config);
+  const connector = await store.connectors.create(
+    connectorRow({ url: mcp.mcpUrl, slug: "fixture" }),
+  );
+  return { config, caps, store, authServer, mcp, connector };
+}
+
+/** Connects the shared connection through the real connect route and callback. */
+async function connect(s: Setup): Promise<Connection> {
+  const res = await s.caps.handler(
+    new Request(`${ORIGIN}/api/plugboard/connectors/${s.connector.id}/connect`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, "x-test-user": "admin" },
+      body: JSON.stringify({ scope: "shared" }),
+    }),
+  );
+  const { url } = (await res.json()) as { url: string };
+  const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  const target = await followAuthorization(url);
+  const done = await s.caps.handler(
+    new Request(target, { headers: { cookie, "x-test-user": "admin" } }),
+  );
+  expect(done.headers.get("location")).toContain("plugboard=connected");
+  return row(s);
+}
+
+async function row(s: Setup): Promise<Connection> {
+  const found = await s.store.connections.find("org_a", s.connector.id, null);
+  if (!found) throw new Error("no shared connection");
+  return found;
+}
+
+function secretsOf(connection: Connection): ConnectionSecrets {
+  if (!connection.secrets) throw new Error("no secrets");
+  return decryptJson(crypto, connection.secrets, aad.connectionSecrets(connection.id));
+}
+
+interface Instance {
+  oauth: RuntimeOAuth;
+  fetch: CheckedFetch;
+  /** Answered GET requests to the MCP endpoint (the client's event stream). */
+  streams: number;
+}
+
+/** What one `plugboard()` instance holds: its own runtime OAuth state over the shared store. */
+function instance(s: Setup, wrapFetch?: (base: CheckedFetch) => CheckedFetch): Instance {
+  const base = createCheckedFetch({ allowPrivateNetwork: true });
+  const wrapped = wrapFetch ? wrapFetch(base) : base;
+  const config = resolveConfig(s.config);
+  const i: Instance = {
+    oauth: createRuntimeOAuth({ config, store: s.store, crypto }),
+    streams: 0,
+    fetch: async (input, init) => {
+      const response = await wrapped(input, init);
+      if ((init?.method ?? "GET") === "GET" && String(input) === s.mcp.mcpUrl) i.streams++;
+      return response;
+    },
+  };
+  return i;
+}
+
+/**
+ * A connected client. Waits for the event stream request the client sends after connecting, so
+ * that request cannot race a test's own requests after it expires the tokens.
+ */
+async function client(s: Setup, i: Instance, connection: Connection): Promise<McpClient> {
+  const before = i.streams;
+  const c = await connectUpstream(
+    { config: resolveConfig(s.config), fetch: i.fetch },
+    s.connector,
+    { authProvider: i.oauth.provider(s.connector, connection) },
+  );
+  closers.push(() => c.close().catch(() => {}));
+  await vi.waitFor(() => expect(i.streams).toBeGreaterThan(before));
+  return c;
+}
+
+const refreshes = (s: Setup) =>
+  s.authServer.tokenRequests.filter((r) => r.grantType === "refresh_token");
+
+const toolNames = async (c: McpClient) => (await c.listTools()).tools.map((t) => t.name);
+
+/** The PlugboardError behind a failed MCP call. */
+async function failure(promise: Promise<unknown>): Promise<PlugboardError> {
+  const error = await promise.then(
+    () => {
+      throw new Error("expected the call to fail");
+    },
+    (e: unknown) => e,
+  );
+  return toUpstreamError(error);
+}
+
+/** A latch a test opens to let held work continue. */
+function latch() {
+  let open!: () => void;
+  const opened = new Promise<void>((r) => {
+    open = r;
+  });
+  return { open, opened };
+}
+
+describe("runtime-mode provider", () => {
+  test("refreshes an expired token, saves it with compare-and-swap and keeps the connection", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const before = secretsOf(connected);
+    const c = await client(s, instance(s), connected);
+    s.authServer.expireAccessTokens();
+
+    expect(await toolNames(c)).toContain("notes.search");
+
+    const after = await row(s);
+    expect(after.status).toBe("active");
+    expect(after.credentialsVersion).toBe(connected.credentialsVersion); // refresh keeps the key
+    const secrets = secretsOf(after);
+    expect(secrets.tokens?.refresh_token).not.toBe(before.tokens?.refresh_token);
+    expect(secrets.client).toEqual(before.client);
+    expect(refreshes(s).map((r) => r.error)).toEqual([undefined]);
+  });
+
+  test("two instances sharing one store refreshing at once leave the newest tokens", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const a = instance(s);
+    const b = instance(s);
+    const ca = await client(s, a, connected);
+    const cb = await client(s, b, connected);
+    s.authServer.expireAccessTokens();
+
+    // Hold the first refresh at the authorization server, so the second one overtakes it with
+    // the same refresh token and the first then gets invalid_grant.
+    const held = latch();
+    let first = true;
+    s.authServer.onTokenRequest = async ({ grantType }) => {
+      if (grantType !== "refresh_token" || !first) return;
+      first = false;
+      await held.opened;
+    };
+    const listA = toolNames(ca);
+    await vi.waitFor(() => expect(refreshes(s).length).toBeGreaterThan(0));
+    expect(await toolNames(cb)).toContain("notes.search");
+    held.open();
+    expect(await listA).toContain("notes.search");
+
+    const after = await row(s);
+    expect(after.status).toBe("active");
+    // Records are in arrival order: A's held refresh lost to B's and got invalid_grant, then A
+    // retried with the tokens B saved.
+    expect(refreshes(s).map((r) => r.error)).toEqual(["invalid_grant", undefined, undefined]);
+
+    // The stored refresh token is the newest: one more refresh with it works.
+    s.authServer.expireAccessTokens();
+    const fresh = await client(s, instance(s), after);
+    expect(await toolNames(fresh)).toContain("notes.search");
+    expect(refreshes(s).at(-1)?.error).toBeUndefined();
+  });
+
+  test("an invalid_grant seen before the winner saved still leaves the connection active", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    // A's refresh succeeds at the server, but its answer is held before A can save it.
+    const held = latch();
+    let holding = true;
+    const a = instance(s, (base) => async (input, init) => {
+      const response = await base(input, init);
+      const body = init?.body;
+      if (
+        holding &&
+        body instanceof URLSearchParams &&
+        body.get("grant_type") === "refresh_token"
+      ) {
+        holding = false;
+        await held.opened;
+      }
+      return response;
+    });
+    const b = instance(s);
+    const ca = await client(s, a, connected);
+    const cb = await client(s, b, connected);
+    s.authServer.expireAccessTokens();
+
+    const listA = toolNames(ca);
+    await vi.waitFor(() => expect(refreshes(s).length).toBeGreaterThan(0));
+    // B reuses the rotated refresh token while the store still holds it: B cannot tell this
+    // from a revoked grant, so its caller gets auth_required.
+    const error = await failure(cb.listTools());
+    expect(isAuthRequired(error)).toBe(true);
+    expect((await row(s)).status).toBe("needs_reauth");
+
+    held.open();
+    expect(await listA).toContain("notes.search");
+    const after = await row(s);
+    expect(after.status).toBe("active");
+    expect(secretsOf(after).tokens?.refresh_token).not.toBe(
+      secretsOf(connected).tokens?.refresh_token,
+    );
+  });
+
+  test("requests in one process wait for its refresh instead of refreshing the same token", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const i = instance(s);
+    const c1 = await client(s, i, connected);
+    const c2 = await client(s, i, connected);
+    s.authServer.expireAccessTokens();
+
+    const held = latch();
+    s.authServer.onTokenRequest = async ({ grantType }) => {
+      if (grantType === "refresh_token") await held.opened;
+    };
+    const one = toolNames(c1);
+    const two = toolNames(c2);
+    await vi.waitFor(() => expect(refreshes(s).length).toBeGreaterThan(0));
+    // While one refresh runs, no other request of this process sends a refresh.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(refreshes(s)).toHaveLength(1);
+    held.open();
+    expect(await one).toContain("notes.search");
+    expect(await two).toContain("notes.search");
+    // The request that had already failed with the old token refreshes again afterwards, with
+    // the stored refresh token, so nothing is refused.
+    expect(refreshes(s).map((r) => r.error)).toEqual([undefined, undefined]);
+    expect((await row(s)).status).toBe("active");
+  });
+
+  test("a label rename during a refresh keeps the new tokens", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const c = await client(s, instance(s), connected);
+    s.authServer.expireAccessTokens();
+
+    const held = latch();
+    s.authServer.onTokenRequest = async ({ grantType }) => {
+      if (grantType === "refresh_token") await held.opened;
+    };
+    const list = toolNames(c);
+    await vi.waitFor(() => expect(refreshes(s).length).toBeGreaterThan(0));
+    const renamed = await s.store.connections.update("org_a", connected.id, {
+      accountLabel: "Team workspace",
+    });
+    held.open();
+    expect(await list).toContain("notes.search");
+
+    const after = await row(s);
+    expect(after.accountLabel).toBe("Team workspace");
+    expect(after.version).toBeGreaterThan(renamed?.version ?? 0);
+    expect(secretsOf(after).tokens?.refresh_token).not.toBe(
+      secretsOf(connected).tokens?.refresh_token,
+    );
+  });
+
+  test("a revoked refresh token sets needs_reauth and the caller gets auth_required", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const c = await client(s, instance(s), connected);
+    s.authServer.revokeTokens();
+
+    const error = await failure(c.listTools());
+    expect(error).toBeInstanceOf(PlugboardError);
+    expect(error.code).toBe("auth_required");
+    expect(error.details).toEqual({
+      connectorId: s.connector.id,
+      connectorSlug: "fixture",
+      connectionId: connected.id,
+      scope: "shared",
+      reason: "needs_reauth",
+      connectUrl: "/connect/fixture",
+    });
+    const after = await row(s);
+    expect(after.status).toBe("needs_reauth");
+    expect(secretsOf(after)).toEqual(secretsOf(connected)); // never deleted
+    expect(refreshes(s).map((r) => r.error)).toEqual(["invalid_grant"]);
+  });
+
+  test("adding a pre-registered client after connecting does not change the refresh client", async () => {
+    const s = await setup({ preregistered: [{ clientId: "pre_1", clientSecret: "pre-secret" }] });
+    const connected = await connect(s);
+    const dcrClientId = secretsOf(connected).client?.client_id;
+    expect(secretsOf(connected).client?.kind).toBe("dcr");
+    await s.store.connectors.update("org_a", s.connector.id, {
+      client: encryptJson<ConnectorClient>(
+        crypto,
+        { issuer: s.authServer.issuer, clientId: "pre_1", clientSecret: "pre-secret" },
+        aad.connectorClient(s.connector.id),
+      ),
+    });
+
+    const c = await client(s, instance(s), connected);
+    s.authServer.expireAccessTokens();
+    expect(await toolNames(c)).toContain("notes.search");
+    expect(refreshes(s).map((r) => r.clientId)).toEqual([dcrClientId]);
+  });
+
+  test("without a refresh token an expired connection needs re-authorization", async () => {
+    const s = await setup({ issueRefreshTokens: false });
+    const connected = await connect(s);
+    const c = await client(s, instance(s), connected);
+    s.authServer.expireAccessTokens();
+
+    const error = await failure(c.listTools());
+    expect(isAuthRequired(error)).toBe(true);
+    expect((await row(s)).status).toBe("needs_reauth");
+    expect(refreshes(s)).toHaveLength(0);
+  });
+
+  test("a refresh that fails for another reason answers auth_required but keeps the grant", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const c = await client(s, instance(s), connected);
+    s.authServer.expireAccessTokens();
+    s.authServer.onTokenRequest = () => {
+      throw new Error("the authorization server is down");
+    };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const error = await failure(c.listTools());
+    expect(isAuthRequired(error)).toBe(true);
+    const after = await row(s);
+    expect(after.status).toBe("active");
+    expect(secretsOf(after)).toEqual(secretsOf(connected));
+  });
+
+  test("a disconnected connection answers auth_required not_connected", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const c = await client(s, instance(s), connected);
+    await s.store.connections.delete("org_a", connected.id);
+    s.authServer.expireAccessTokens();
+
+    const error = await failure(c.listTools());
+    expect(error.code).toBe("auth_required");
+    expect(error.details).toMatchObject({ reason: "not_connected" });
+  });
+
+  test("a new connect during a refresh wins over the refreshed tokens", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    // Records the refresh token each refresh issued, in order.
+    const issued: string[] = [];
+    const i = instance(s, (base) => async (input, init) => {
+      const response = await base(input, init);
+      const body = init?.body;
+      if (body instanceof URLSearchParams && body.get("grant_type") === "refresh_token") {
+        const json = (await response.clone().json()) as { refresh_token?: string };
+        if (json.refresh_token) issued.push(json.refresh_token);
+      }
+      return response;
+    });
+    const c = await client(s, i, connected);
+    s.authServer.expireAccessTokens();
+
+    const held = latch();
+    let first = true;
+    s.authServer.onTokenRequest = async ({ grantType }) => {
+      if (grantType !== "refresh_token" || !first) return;
+      first = false;
+      await held.opened;
+    };
+    const list = toolNames(c);
+    await vi.waitFor(() => expect(refreshes(s).length).toBeGreaterThan(0));
+    s.authServer.onTokenRequest = undefined;
+    const reconnected = await connect(s);
+    held.open();
+    expect(await list).toContain("notes.search");
+
+    // The held refresh of the old grant was dropped; anything stored since grew from the new one.
+    const after = await row(s);
+    expect(after.status).toBe("active");
+    expect(after.credentialsVersion).toBe(reconnected.credentialsVersion);
+    expect(issued.length).toBeGreaterThan(0);
+    expect(secretsOf(after).tokens?.refresh_token).not.toBe(issued[0]);
+  });
+
+  test("caches discovery per connection until invalidated", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const metadataRequests: string[] = [];
+    const i = instance(s, (base) => async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.startsWith("/.well-known/")) metadataRequests.push(url.pathname);
+      return base(input, init);
+    });
+    const c = await client(s, i, connected);
+    s.authServer.expireAccessTokens();
+    await toolNames(c);
+    const afterFirst = metadataRequests.length;
+    expect(afterFirst).toBeGreaterThan(0);
+
+    s.authServer.expireAccessTokens();
+    await toolNames(c);
+    expect(metadataRequests).toHaveLength(afterFirst);
+
+    const provider = i.oauth.provider(s.connector, connected);
+    expect(provider.discoveryState()).toBeDefined();
+    await provider.invalidateCredentials("discovery");
+    expect(provider.discoveryState()).toBeUndefined();
+    expect(i.oauth.provider(s.connector, connected).discoveryState()).toBeUndefined();
+  });
+
+  test("hands the SDK the recorded client, issuer-stamped, with its auth method", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const secrets = secretsOf(connected);
+    const client = {
+      kind: "dcr" as const,
+      issuer: s.authServer.issuer,
+      client_id: "dcr_x",
+      client_secret: "x",
+      token_endpoint_auth_method: "client_secret_post",
+    };
+    await s.store.connections.update("org_a", connected.id, {
+      secrets: encryptJson<ConnectionSecrets>(
+        crypto,
+        { ...secrets, client },
+        aad.connectionSecrets(connected.id),
+      ),
+    });
+    const provider = instance(s).oauth.provider(s.connector, connected);
+    expect(await provider.clientInformation({ issuer: s.authServer.issuer })).toEqual({
+      client_id: "dcr_x",
+      client_secret: "x",
+      token_endpoint_auth_method: "client_secret_post",
+      issuer: s.authServer.issuer,
+    });
+    expect(provider.clientMetadataUrl).toBeUndefined();
+    // Another issuer: only a new connect helps.
+    const error = await instance(s)
+      .oauth.provider(s.connector, connected)
+      .clientInformation({ issuer: "https://other.example.com" })
+      .catch((e: unknown) => e);
+    expect(isAuthRequired(error)).toBe(true);
+    expect((await row(s)).status).toBe("needs_reauth");
+  });
+
+  test("invalid_client compares tokens too: a new connect is retried, a dead client is marked", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const i = instance(s);
+    const provider = i.oauth.provider(s.connector, connected);
+    const issuer = { issuer: s.authServer.issuer };
+
+    // The stored tokens changed during the run (a new connect): both calls return, the run ends.
+    await provider.clientInformation(issuer);
+    const secrets = secretsOf(connected);
+    await s.store.connections.update("org_a", connected.id, {
+      secrets: encryptJson<ConnectionSecrets>(
+        crypto,
+        { ...secrets, tokens: { ...(secrets.tokens as StoredOAuthTokens), access_token: "new" } },
+        aad.connectionSecrets(connected.id),
+      ),
+    });
+    await provider.invalidateCredentials("client");
+    await provider.invalidateCredentials("tokens");
+    expect((await row(s)).status).toBe("active");
+    expect((await i.oauth.provider(s.connector, connected).tokens())?.access_token).toBe("new");
+
+    // Unchanged tokens: the client is dead, so the connection needs a new connect.
+    await provider.clientInformation(issuer);
+    const error = await provider.invalidateCredentials("client").catch((e: unknown) => e);
+    expect(isAuthRequired(error)).toBe(true);
+    expect((await row(s)).status).toBe("needs_reauth");
+    // The run ended, so the next one starts at once, and stops at the dead row.
+    const next = await provider.clientInformation(issuer).catch((e: unknown) => e);
+    expect(isAuthRequired(next)).toBe(true);
+  });
+
+  test("a refresh that never reports back holds other requests only for a bounded time", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    refreshGate.maxHoldMs = 50;
+    const i = instance(s);
+    const stuck = i.oauth.provider(s.connector, connected);
+    await stuck.clientInformation({ issuer: s.authServer.issuer }); // takes the gate, never ends
+    const other = i.oauth.provider(s.connector, connected);
+    expect((await other.tokens())?.access_token).toBe(secretsOf(connected).tokens?.access_token);
+  });
+});
