@@ -333,9 +333,20 @@ function createStore(db: Db, t: Tables, ops: DialectOps, inTransaction: boolean)
     return row ? toConnection(row) : null;
   }
 
+  /**
+   * Deletes exactly the skills it returns refs for: a skill created between the read and the
+   * delete stays, rather than being deleted without a ref and leaving its files behind.
+   */
   async function deleteSkills(db: Db, where: SQL | undefined) {
     const rows = await db.select().from(t.skill).where(where);
-    if (rows.length > 0) await db.delete(t.skill).where(where);
+    if (rows.length > 0) {
+      await db.delete(t.skill).where(
+        inArray(
+          t.skill.id,
+          rows.map((row) => row.id),
+        ),
+      );
+    }
     return rows.map((row) => skillRef(toSkill(row)));
   }
 
