@@ -11,6 +11,7 @@
       "!**/dist",
       "!registry/public",
       "!**/.next",
+      "!examples/nextjs/drizzle",
       "!**/pnpm-lock.yaml",
       "!**/*.md"
     ]
@@ -36,6 +37,11 @@
     "formatter": {
       "quoteStyle": "double",
       "semicolons": "always"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
     }
   },
   "overrides": [

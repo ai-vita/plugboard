@@ -2,3 +2,8 @@ packages:
   - packages/*
   - registry
   - examples/*
+
+# esbuild comes in through drizzle-kit (a dev tool for the example and the Drizzle store
+# tests); its install script only verifies the binary, which works without it.
+allowBuilds:
+  esbuild: false

@@ -88,3 +88,14 @@ Personal access tokens for the gateway ([gateway.md](gateway.md) §2).
 | `token_hash` | char(64) | SHA-256 hex, unique |
 | `expires_at` | timestamp, null | null = never |
 | `last_used_at` | timestamp, null | |
+
+## 6. Dialect details
+
+How `plugboard/drizzle` (`src/drizzle/pg.ts`, `src/drizzle/mysql.ts`) maps the columns above. Both dialects use the same column names, keys and index names, and a test checks that the two definitions stay in step.
+
+- **Enums** are `varchar(16)` with the allowed values in the TypeScript type, not Postgres enum types or MySQL `ENUM`: the host then exports no separate type objects, and adding a value needs no `ALTER TYPE`.
+- **Identifier columns on MySQL** (ids, `org_id`, user ids, `owner_key`, `created_by`, `slug`, skill `name`, `token_hash`, file `path`) use `utf8mb4_bin`. MySQL's default collation ignores case and accents, so host user ids that differ only in case would otherwise match each other's rows, and `A.md` and `a.md` would be one file. `utf8mb4_bin` still ignores trailing spaces (it is a PAD SPACE collation): on MySQL, `u1` and `u1 ` are the same owner and `a.md` and `a.md ` the same file. The no-pad `utf8mb4_0900_bin` would fix that but needs MySQL 8.0.17 and is not in every TiDB version, so hosts must not issue ids that end in a space. Ids from common auth libraries never do.
+- **Index names:** `pb_connector_org_slug_uq`, `pb_connection_connector_owner_uq`, `pb_connection_org_idx`, `pb_skill_org_owner_name_uq`, `pb_access_token_hash_uq`, `pb_access_token_org_user_idx`, and the primary key `pb_skill_file_pk`. A unique key that leads with `org_id` or `connector_id` is also that column's index, so the tables have no separate one. The store maps a violation of a unique key to `conflict` by these names.
+- **Defaults in the database** are only `enabled` (true) and the two counters (0). The store always writes `policy` and the timestamps itself; JSON column defaults are left out because MySQL accepts them only as expression defaults, which not every MySQL-compatible database supports.
+- **MySQL timestamps:** Drizzle writes and reads `datetime(3)` as UTC strings, so the session and process time zones do not matter.
+
