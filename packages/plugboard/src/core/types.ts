@@ -89,9 +89,12 @@ export interface ToolCache {
 /**
  * An encryption envelope (`pb1.<kid>.<iv>.<ciphertext>.<tag>`, auth.md §3.1) whose plaintext
  * is JSON of `T`. Stores keep it as opaque text; only the core encrypts and decrypts, because
- * the AAD names the row (`connection-secrets:<id>`, `connector-client:<id>`).
+ * the AAD names the row (`connection-secrets:<id>`, `connector-client:<id>`). The brand is
+ * required, so a plain string (say, unencrypted JSON) is not assignable: only `encryptJson`
+ * makes one, and a store declares its column with this type.
  */
-export type Encrypted<T> = string & { readonly __plaintext?: T };
+declare const encrypted: unique symbol;
+export type Encrypted<T> = string & { readonly [encrypted]: T };
 
 export interface ConnectionSecrets {
   /** Exactly what the MCP SDK passes to saveTokens (issuer-stamped). */
@@ -205,9 +208,16 @@ export interface AccessToken {
 
 type Generated = "id" | "createdAt" | "updatedAt";
 
-export type NewConnector = Omit<Connector, Generated>;
+/**
+ * `client` and `secrets` are null at create: their AAD names the row id, which the store
+ * generates, so the core encrypts them in an update afterwards.
+ */
+export type NewConnector = Omit<Connector, Generated | "client"> & { client: null };
 /** The store starts `version` and `credentialsVersion` at 0. */
-export type NewConnection = Omit<Connection, Generated | "version" | "credentialsVersion">;
+export type NewConnection = Omit<
+  Connection,
+  Generated | "version" | "credentialsVersion" | "secrets"
+> & { secrets: null };
 export type NewSkill = Omit<Skill, Generated>;
 export type NewAccessToken = Omit<AccessToken, Generated>;
 
@@ -320,8 +330,8 @@ export interface ToolCallEvent {
 // ---------------------------------------------------------------------------
 // Shared utilities (contracts.md §5, §6)
 
-/** From `createCrypto` (auth.md §3.1). */
-export interface Crypto {
+/** From `createCrypto` (auth.md §3.1). Not named Crypto, which is WebCrypto's global type. */
+export interface Cipher {
   encrypt(plaintext: string, aad: string): string;
   decrypt(envelope: string, aad: string): string;
 }

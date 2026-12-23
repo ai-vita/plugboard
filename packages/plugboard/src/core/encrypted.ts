@@ -1,4 +1,4 @@
-import type { Crypto, Encrypted } from "./types.ts";
+import type { Cipher, Encrypted } from "./types.ts";
 
 /** AADs of auth.md §3.1: each envelope is bound to its purpose and row. */
 export const aad = {
@@ -7,10 +7,10 @@ export const aad = {
   oauthFlow: (state: string) => `oauth-flow:${state}`,
 } as const;
 
-export function encryptJson<T>(crypto: Crypto, value: T, aadValue: string): Encrypted<T> {
+export function encryptJson<T>(crypto: Cipher, value: T, aadValue: string): Encrypted<T> {
   return crypto.encrypt(JSON.stringify(value), aadValue) as Encrypted<T>;
 }
 
-export function decryptJson<T>(crypto: Crypto, envelope: Encrypted<T>, aadValue: string): T {
+export function decryptJson<T>(crypto: Cipher, envelope: Encrypted<T>, aadValue: string): T {
   return JSON.parse(crypto.decrypt(envelope, aadValue)) as T;
 }

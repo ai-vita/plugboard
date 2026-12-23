@@ -112,7 +112,6 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       const row = connectorRow({
         headers: [{ name: "Authorization", value: "Bearer {api_key}", variables: { api_key: {} } }],
         policy: { default: "block", tools: { search: "allow" }, gatewayAsk: "hide" },
-        client: secret("pb1.kid.iv.ct.tag"),
         tools: {
           tools: [
             {
@@ -126,6 +125,11 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       });
       const c = await store.connectors.create(row);
       expect(await store.connectors.get(ORG_A, c.id)).toMatchObject(row);
+      const withClient = await store.connectors.update(ORG_A, c.id, {
+        client: secret("pb1.kid.iv.ct.tag"),
+      });
+      expect(withClient.client).toBe("pb1.kid.iv.ct.tag");
+      expect((await store.connectors.get(ORG_A, c.id))?.client).toBe("pb1.kid.iv.ct.tag");
     });
 
     test("is scoped by orgId", async () => {

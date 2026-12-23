@@ -9,8 +9,8 @@ import type {
   Action,
   CatalogEntry,
   CheckedFetch,
+  Cipher,
   Context,
-  Crypto,
   McpClient,
   ResourceRef,
   Runtime,
@@ -52,7 +52,7 @@ export interface ModuleDeps {
   /** With `skillFiles` always resolved. */
   config: ResolvedConfig;
   store: Store;
-  crypto: Crypto;
+  crypto: Cipher;
   fetch: CheckedFetch;
   catalog: CatalogEntry[];
   runtime: RuntimeApi;
