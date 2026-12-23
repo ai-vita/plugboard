@@ -16,6 +16,12 @@ describe("routePath", () => {
     );
   });
 
+  test("refuses dot segments, which URL resolution would collapse", () => {
+    expect(() => routePath("/connectors/:id/client", { id: ".." })).toThrow(/invalid/);
+    expect(() => routePath("/connectors/:id", { id: "." })).toThrow(/invalid/);
+    expect(routePath("/connectors/:id", { id: "..." })).toBe("/connectors/...");
+  });
+
   test("refuses a missing or empty parameter", () => {
     expect(() => routePath("/connectors/:id", {})).toThrow(/id/);
     expect(() => routePath("/connectors/:id", { id: "" })).toThrow(/id/);

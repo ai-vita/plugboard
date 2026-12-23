@@ -79,12 +79,14 @@ export function normalizeBasePath(basePath: string): string {
 
 /**
  * Fills a route-table path: `routePath("/connectors/:id/tools", { id })`. Parameters are
- * percent-encoded, so an id can never add a path segment.
+ * percent-encoded, and `.` and `..` are refused because URL resolution would collapse them,
+ * so a parameter can never add or remove a path segment.
  */
 export function routePath(template: string, params: Record<string, string> = {}): string {
   return template.replace(/:([A-Za-z]+)/g, (_, name: string) => {
     const value = params[name];
     if (value === undefined || value === "") throw new Error(`missing route parameter ${name}`);
+    if (value === "." || value === "..") throw new Error(`invalid route parameter ${name}`);
     return encodeURIComponent(value);
   });
 }
