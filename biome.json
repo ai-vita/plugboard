@@ -38,6 +38,11 @@
       "semicolons": "always"
     }
   },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
   "overrides": [
     {
       "includes": ["packages/plugboard/src/core/**", "packages/plugboard/src/index.ts"],
