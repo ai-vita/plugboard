@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { PlugboardConfig } from "./config.ts";
-import { BODY_LIMITS } from "./handler.ts";
+import { BODY_LIMITS, readBody } from "./handler.ts";
 import { createMemoryStore } from "./memory-store.ts";
 import type { Module, Route } from "./module.ts";
 import { createCaps, plugboard } from "./plugboard.ts";
@@ -532,7 +532,7 @@ describe("CSRF and content types (security.md §3)", () => {
 });
 
 describe("body limits (security.md §3)", () => {
-  test("JSON over 1 MB is too_large, by Content-Length or by streaming", async () => {
+  test("JSON over 1 MB is too_large, and a stream is cut off at the limit", async () => {
     const c = caps();
     const big = JSON.stringify({ tools: { x: "a".repeat(BODY_LIMITS.json) } });
     const res = await c.handler(
@@ -576,17 +576,33 @@ describe("body limits (security.md §3)", () => {
   });
 
   test("a declared Content-Length over the limit is refused before reading", async () => {
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(new Uint8Array(16));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    ); // pull only when read
     const res = await caps().handler(
-      request("/skills/upload", {
+      new Request(`${BASE}/skills/upload`, {
         method: "POST",
-        user: "member",
-        body: "x",
-        type: "multipart/form-data; boundary=b",
-        headers: { "content-length": String(6 * 1024 * 1024 + 1) },
-      }),
+        headers: {
+          origin: ORIGIN,
+          "x-test-user": "member",
+          "content-type": "multipart/form-data; boundary=b",
+          "content-length": String(6 * 1024 * 1024 + 1),
+        },
+        body: stream,
+        duplex: "half",
+      } as RequestInit),
     );
     expect(res.status).toBe(413);
     expect((await errorOf(res)).details).toEqual({ limit: 6 * 1024 * 1024 });
+    expect(pulled).toBe(0);
   });
 
   test("a file of exactly 1 MB is accepted", async () => {
@@ -599,6 +615,17 @@ describe("body limits (security.md §3)", () => {
       }),
     );
     expect(res.status).toBe(204);
+  });
+});
+
+describe("readBody, for module routes that read their own body", () => {
+  test("returns the bytes under the limit and refuses more", async () => {
+    const req = (body: string) => new Request(`${BASE}/mcp`, { method: "POST", body });
+    expect(new TextDecoder().decode(await readBody(req("hello"), 5))).toBe("hello");
+    await expect(readBody(req("hello!"), 5)).rejects.toMatchObject({
+      code: "too_large",
+      details: { limit: 5 },
+    });
   });
 });
 

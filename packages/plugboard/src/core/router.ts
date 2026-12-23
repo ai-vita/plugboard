@@ -53,7 +53,7 @@ function invalidPath(message: string): PlugboardError<"validation"> {
 }
 
 /**
- * One path segment, percent-decoded. An encoded "/" or "\\" would split it after the router
+ * One path segment, percent-decoded. An encoded slash or backslash would split it after the router
  * checked it, and "." or ".." would climb out of it, so those are refused: a parameter or a
  * wildcard part is always exactly one segment.
  */
