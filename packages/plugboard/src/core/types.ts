@@ -336,7 +336,11 @@ export interface Cipher {
   decrypt(envelope: string, aad: string): string;
 }
 
-export type FetchPurpose = "mcp" | "discovery" | "metadata";
+/**
+ * What a checked fetch is for; it picks the total timeout and the response limit (security.md §1).
+ * `download` is for archives the caller streams and limits itself, such as skill tarballs.
+ */
+export type FetchPurpose = "mcp" | "discovery" | "metadata" | "download";
 
 /** The only fetch that touches a user- or server-supplied URL (security.md §1). */
 export type CheckedFetch = (

@@ -15,6 +15,7 @@ describe("PlugboardError", () => {
       unauthorized: 401,
       forbidden: 403,
       not_found: 404,
+      method_not_allowed: 405,
       validation: 400,
       conflict: 409,
       blocked_url: 400,

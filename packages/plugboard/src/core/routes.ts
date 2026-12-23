@@ -42,6 +42,12 @@ export interface RouteSpec {
   params?: z.ZodType;
   query?: z.ZodType;
   body?: RouteBody;
+  /**
+   * The `caps.api` input key that holds the parsed body, for an api whose input wraps it
+   * (`setPolicy`'s `policy`). Without it a JSON or multipart body's fields are spread into the
+   * input; a `bytes` body is always `content`.
+   */
+  bodyKey?: string;
   response: RouteResponse;
 }
 
@@ -73,7 +79,7 @@ export const routeTable = [
   { method: "DELETE", path: "/connectors/:id", auth: "context", action: "connector.manage", api: "connectors.delete", module: "connectors", params: s.idParams, response: empty },
   { method: "PUT", path: "/connectors/:id/client", auth: "context", action: "connector.manage", api: "connectors.setClient", module: "connectors", params: s.idParams, body: json(s.setClientBody), response: empty },
   { method: "DELETE", path: "/connectors/:id/client", auth: "context", action: "connector.manage", api: "connectors.deleteClient", module: "connectors", params: s.idParams, response: empty },
-  { method: "PUT", path: "/connectors/:id/policy", auth: "context", action: "connector.manage", api: "connectors.setPolicy", module: "policy", params: s.idParams, body: json(s.policySchema), response: json(s.policySchema) },
+  { method: "PUT", path: "/connectors/:id/policy", auth: "context", action: "connector.manage", api: "connectors.setPolicy", module: "policy", params: s.idParams, body: json(s.policySchema), bodyKey: "policy", response: json(s.policySchema) },
   { method: "GET", path: "/connectors/:id/tools", auth: "context", action: "connector.read", api: "connections.tools", module: "connections", params: s.idParams, query: s.toolsQuery, response: json(s.toolsOutput) },
   { method: "POST", path: "/connectors/:id/connect", auth: "context", action: "connection.*.manage", api: "connections.connect", module: "oauth", params: s.idParams, body: json(s.connectBody), response: json(s.connectOutput) },
   { method: "PATCH", path: "/connectors/:id/connection", auth: "context", action: "connection.*.manage", api: "connections.update", module: "connections", params: s.idParams, body: json(s.updateConnectionBody), response: json(s.connectionViewSchema) },

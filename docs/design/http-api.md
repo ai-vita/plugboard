@@ -41,7 +41,7 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 
 `skill.*.manage` and `connection.*.manage` mean the org or personal action, chosen by the scope of the target.
 
-Routing: static segments win over parameters (`/skills/search` before `/skills/:id`). CSRF, content types and body limits follow [security.md](security.md) §3, which also defines how skill files are served.
+Routing: static segments win over parameters (`/skills/search` before `/skills/:id`). Parameters and each segment of a `*wildcard` are percent-decoded one segment at a time; a segment that decodes to something containing `/` or `\`, or to `.` or `..`, is 400 `validation` (`invalid_path`), so `..%2F` cannot climb out of a skill's files. CSRF, content types and body limits follow [security.md](security.md) §3, which also defines how skill files are served.
 
 ## 2. Server API
 
