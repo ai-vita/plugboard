@@ -40,8 +40,10 @@ Node 22.12+ and pnpm through corepack (`corepack enable`). Keep this list curren
 - `pnpm registry:build`: builds the shadcn registry into `registry/public/r`
 - Releasing: run the Release workflow in GitHub Actions (owner only; never `npm publish` locally)
 - `pnpm test:mysql`: Drizzle tests against MySQL, with `PLUGBOARD_TEST_MYSQL_URL` set (CI runs it on a MySQL 8 service)
+- `pnpm dev`: runs the example app (`examples/nextjs`) on http://localhost:3000 with no other services
+- `pnpm e2e`: Playwright against a production build of the example; run `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium` once first
+- `pnpm --filter @ai-vita/plugboard-example db:generate`: writes a migration after a change to the example's Drizzle schema
 
 Added by later issues:
 
-- `pnpm --filter example dev`, `pnpm e2e` (#11)
 - `pnpm catalog:check [id…]` (#36)
