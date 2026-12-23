@@ -26,11 +26,14 @@ A real sign-in to each vendor is a manual owner check ([testing.md](testing.md) 
 
 `GET /registry/search?q=&cursor=` calls `${registry.url}/v0.1/servers?search=<q>&version=latest&limit=30&cursor=<cursor>` through the checked fetch and maps each server:
 
-- Keep only servers with a `remotes[]` entry of `type: "streamable-http"`; use the first such remote.
-- Map `remotes[].headers` (KeyValueInput) to `HeaderDecl[]` field by field.
+- Keep only servers with a `remotes[]` entry of `type: "streamable-http"`; use the first such remote that maps (below).
+- Leave out servers whose registry metadata (`_meta["io.modelcontextprotocol.registry/official"].status`) is `deprecated` or `deleted`: the publisher says not to use them.
+- Map `remotes[].headers` (KeyValueInput) to `HeaderDecl[]` field by field: `name`, `description`, `isRequired`, `isSecret`, `value`, and `variables` with each variable's `description`, `isRequired`, `isSecret` and `default`. Fields `HeaderDecl` lacks (`format`, `choices`, a header-level `default`) are dropped. The defaults differ (the registry's `isRequired` and `isSecret` default to false, `HeaderDecl`'s to true), so `isRequired` is always written and an optional header stays optional, while `isSecret` is copied only when given, so an unmarked header stays masked. A template variable used in `value` but not declared (common in registry data, for example Smithery's entries) is declared with the header's `isRequired` and `isSecret`, so the result installs.
 - Return `{ items: RegistryResult[], nextCursor }`, where a result has `name`, `title`, `description`, `url`, `headers`, `repositoryUrl` and `verified: false`.
 
-Results are not cached. Installing one creates a connector with `source: "registry"` (`POST /connectors { registry }`, owned by the connectors module). With `config.registry.enabled: false`, the search route answers 404 and the UI hides search.
+Registry entries come from any publisher, so the mapping (`src/core/registry-result.ts`) trusts nothing: a field of the wrong type is left out (an empty title becomes `null`), and a server is skipped, not fatal to the page, when it has no name, or no Streamable HTTP remote whose URL is not a template (`{tenant}`), passes the SSRF policy by its form ([security.md](security.md) §1) and has header declarations that would install (§2.1): every name an HTTP field name, not reserved ([auth.md](auth.md) §2) and not repeated, and every template variable declarable (not an empty `{}`). `repositoryUrl` keeps only http(s) URLs, so a `javascript:` URL never becomes a link. Because servers are filtered after paging, a page can hold fewer than 30 results, or none, and still have a `nextCursor`. An empty `q` omits `search` and lists every server. The registry URL keeps a configured path prefix and query. A registry that fails, answers an error status (including a 4xx for a stale cursor, since the cause cannot be told apart), or answers something that is not a server list is `upstream_error` (502) with the registry's status; the checked fetch's own errors pass through. Installing a result checks its declarations again (§2.1).
+
+Results are not cached. Installing one creates a connector with `source: "registry"` (`POST /connectors { registry }`, owned by the connectors module). With `config.registry.enabled: false`, the search route and `caps.api.registry.search` answer 404 `not_found` without calling the registry, and the UI hides search.
 
 ### 1.3 Merging and search
 
