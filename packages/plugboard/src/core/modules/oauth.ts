@@ -63,6 +63,12 @@ type CallbackQuery = z.infer<typeof s.oauthCallbackQuery>;
 /** Attempts at a compare-and-swap write before giving up; each loss means another write won. */
 const MAX_CAS_ATTEMPTS = 10;
 
+/**
+ * Time allowed for the best-effort tool listing after a connect (auth.md §1.1 step 6), so a slow
+ * MCP server cannot hold the browser on the callback. A mutable object so tests can shorten it.
+ */
+export const toolRefresh = { timeoutMs: 10_000 };
+
 /** OAuth error codes are ASCII (RFC 6749 §4.1.2.1); anything else is not reflected back. */
 const OAUTH_ERROR_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
 
@@ -129,16 +135,29 @@ async function casUpdate(
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
     const row = await deps.store.connections.get(orgId, id);
     if (!row) return null;
-    const written = await deps.store.connections.update(orgId, id, patch(row), row.version);
+    let written: Connection | null;
+    try {
+      written = await deps.store.connections.update(orgId, id, patch(row), row.version);
+    } catch (error) {
+      // Deleted between the read and the write (contracts.md §4: update of a missing row).
+      if (isPlugboardError(error, "not_found")) return null;
+      throw error;
+    }
     if (written) return written;
   }
   throw new PlugboardError("conflict", "The connection kept changing; try again");
 }
 
 /** Lists tools through a connected client and refreshes the cache; never fails the caller. */
-async function refreshToolCache(deps: ModuleDeps, connector: Connector, client: McpClient) {
+async function refreshToolCache(
+  deps: ModuleDeps,
+  connector: Connector,
+  client: McpClient,
+  signal: AbortSignal,
+) {
   try {
-    await updateToolCache(deps.store, connector.orgId, connector.id, await listToolDefs(client));
+    const tools = await listToolDefs(client, signal);
+    await updateToolCache(deps.store, connector.orgId, connector.id, tools);
   } catch (error) {
     warn(`could not refresh the tool cache of connector ${connector.id}`, error);
   }
@@ -224,7 +243,7 @@ async function connect(
     }));
     if (!written)
       throw new PlugboardError("conflict", "The connection was deleted while connecting");
-    await refreshToolCache(deps, connector, client);
+    await refreshToolCache(deps, connector, client, AbortSignal.timeout(toolRefresh.timeoutMs));
   } finally {
     await client.close().catch(() => {});
   }
@@ -516,10 +535,11 @@ async function refreshToolsWithToken(
   const credentials: UpstreamCredentials = {
     headers: { Authorization: `${scheme} ${tokens.access_token}` },
   };
+  const signal = AbortSignal.timeout(toolRefresh.timeoutMs);
   let client: McpClient | undefined;
   try {
-    client = await connectUpstream(deps, connector, credentials);
-    await refreshToolCache(deps, connector, client);
+    client = await connectUpstream(deps, connector, credentials, { signal });
+    await refreshToolCache(deps, connector, client, signal);
   } catch (error) {
     warn(
       `could not list the tools of connector ${connector.id} after connecting`,

@@ -1,5 +1,7 @@
 // Integration tests for the OAuth connect flow (#6) against the fixture MCP and OAuth servers.
 
+import { createServer } from "node:http";
+import { Readable } from "node:stream";
 import {
   type AuthServer,
   type AuthServerOptions,
@@ -26,6 +28,7 @@ import type {
   HeaderDecl,
   NewConnector,
 } from "../types.ts";
+import { toolRefresh } from "./oauth.ts";
 
 const SECRET = "s".repeat(32);
 const crypto = createCrypto([SECRET]);
@@ -218,6 +221,62 @@ describe("POST /connectors/:id/connect", () => {
     expect(await res.json()).toMatchObject({
       error: { code: "client_registration_required", details: { issuer: s.authServer?.issuer } },
     });
+  });
+
+  test("refuses an authorization URL that is not https or http, and sets no cookie", async () => {
+    const s = await setup({ auth: "oauth" });
+    (s.authServer as AuthServer).metadata.authorization_endpoint =
+      "ftp://auth.example.com/authorize";
+    const res = await s.caps.handler(connectRequest(s, { scope: "shared" }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ error: { code: "upstream_error" } });
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
+  test("a tool listing that hangs does not hold up the connect", async () => {
+    const s = await setup({ auth: "none" });
+    // A proxy that forwards to the fixture but never answers tools/list.
+    const proxy = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = Buffer.concat(chunks);
+      if (body.includes("tools/list")) return; // hang
+      const upstream = await fetch(new URL(req.url ?? "/", s.mcp.url), {
+        method: req.method ?? "GET",
+        headers: Object.fromEntries(
+          Object.entries(req.headers).filter(([k, v]) => typeof v === "string" && k !== "host"),
+        ) as Record<string, string>,
+        ...(body.length > 0 && { body }),
+      });
+      res.writeHead(upstream.status, Object.fromEntries(upstream.headers));
+      if (upstream.body) Readable.fromWeb(upstream.body as never).pipe(res);
+      else res.end();
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    closers.push(
+      () =>
+        new Promise((resolve) => {
+          proxy.closeAllConnections();
+          proxy.close(() => resolve());
+        }),
+    );
+    const address = proxy.address() as { port: number };
+    await s.store.connectors.update("org_a", s.connector.id, {
+      url: `http://127.0.0.1:${address.port}/mcp`,
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const saved = toolRefresh.timeoutMs;
+    toolRefresh.timeoutMs = 200;
+    try {
+      const started = Date.now();
+      const res = await s.caps.handler(connectRequest(s, { scope: "shared" }));
+      expect(await res.json()).toEqual({ status: "connected" });
+      expect(Date.now() - started).toBeLessThan(3000);
+    } finally {
+      toolRefresh.timeoutMs = saved;
+    }
+    expect((await shared(s)).status).toBe("active");
+    expect((await s.store.connectors.get("org_a", s.connector.id))?.tools).toBeNull();
   });
 
   test("caps.api.connections.connect returns the cookie for host server code", async () => {
@@ -426,6 +485,27 @@ describe("GET /oauth/callback failures", () => {
     expect((await shared(s)).secrets).toBeNull();
   });
 
+  test("an error that is not a plain OAuth code, or no code at all, is upstream_error", async () => {
+    const s = await setup({ auth: "oauth" });
+    const odd = await errorCode(s, await startConnect(s), "admin", (u) => {
+      u.searchParams.delete("code");
+      u.searchParams.set("error", "<script>");
+    });
+    expect(odd).toBe("upstream_error");
+    const none = await errorCode(s, await startConnect(s), "admin", (u) =>
+      u.searchParams.delete("code"),
+    );
+    expect(none).toBe("upstream_error");
+  });
+
+  test("an authorization server whose issuer changed after connect is issuer_mismatch", async () => {
+    const s = await setup({ auth: "oauth" });
+    const flow = await startConnect(s);
+    (s.authServer as AuthServer).metadata.issuer = "https://other-issuer.example.com";
+    expect(await errorCode(s, flow)).toBe("issuer_mismatch");
+    expect((await shared(s)).secrets).toBeNull();
+  });
+
   test("a code the token endpoint refuses is upstream_error after exactly one exchange", async () => {
     const s = await setup({ auth: "oauth" });
     const code = await errorCode(s, await startConnect(s), "admin", (u) =>
@@ -482,6 +562,39 @@ describe("re-connecting", () => {
       }),
     });
     expect(refreshed.status).toBe(200);
+  });
+
+  test("a connection disconnected during the flow is created again by the callback", async () => {
+    const s = await setup({ auth: "oauth" });
+    const flow = await startConnect(s);
+    const pending = await shared(s);
+    await s.store.connections.delete("org_a", pending.id);
+    const { location } = await callback(s, flow);
+    expect(location.searchParams.get("plugboard")).toBe("connected");
+    const row = await shared(s);
+    expect(row.id).not.toBe(pending.id);
+    expect(row).toMatchObject({ status: "active", authType: "oauth" });
+    expect(secretsOf(row).tokens?.access_token).toMatch(/^at_/);
+  });
+
+  test("a disconnect between the callback's read and write also creates the row again", async () => {
+    const s = await setup({ auth: "oauth" });
+    const flow = await startConnect(s);
+    const pending = await shared(s);
+    const update = s.store.connections.update.bind(s.store.connections);
+    let deleted = false;
+    vi.spyOn(s.store.connections, "update").mockImplementation(
+      async (orgId, id, patch, expected) => {
+        if (!deleted && id === pending.id) {
+          deleted = true;
+          await s.store.connections.delete(orgId, id);
+        }
+        return update(orgId, id, patch, expected);
+      },
+    );
+    const { location } = await callback(s, flow);
+    expect(location.searchParams.get("plugboard")).toBe("connected");
+    expect((await shared(s)).id).not.toBe(pending.id);
   });
 
   test("a re-connect callback wins over a concurrent refresh and stays active", async () => {
