@@ -1,3 +1,4 @@
+import { request as httpRequest } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { json, type Listening, listen } from "./http.ts";
 
@@ -54,6 +55,54 @@ describe("listen", () => {
     await server.close();
     server = undefined;
     await expect(reader?.read()).rejects.toThrow();
+  });
+
+  it("keeps a request target that starts with // on this origin", async () => {
+    server = await listen((request) => json({ url: request.url }));
+    const { port } = new URL(server.url);
+    const body = await new Promise<string>((resolve, reject) => {
+      const req = httpRequest({ host: "127.0.0.1", port, path: "//evil.example/x" }, (res) => {
+        let data = "";
+        res.on("data", (chunk) => {
+          data += chunk;
+        });
+        res.on("end", () => resolve(data));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    expect(JSON.parse(body).url).toBe(`${server.url}//evil.example/x`);
+  });
+
+  it("streams a large body to a slow reader without leaking listeners", async () => {
+    const chunk = new Uint8Array(64 * 1024);
+    server = await listen(
+      () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              controller.enqueue(chunk);
+            },
+          }),
+        ),
+    );
+    const warnings: string[] = [];
+    const onWarning = (w: Error) => warnings.push(w.name);
+    process.on("warning", onWarning);
+    try {
+      const response = await fetch(server.url);
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("no body");
+      for (let received = 0, reads = 0; received < 16 * 1024 * 1024; reads++) {
+        const { value } = await reader.read();
+        received += value?.length ?? 0;
+        if (reads % 20 === 0) await new Promise((r) => setTimeout(r, 1));
+      }
+      await reader.cancel();
+    } finally {
+      process.off("warning", onWarning);
+    }
+    expect(warnings).not.toContain("MaxListenersExceededWarning");
   });
 
   it("answers 500 when the handler throws", async () => {

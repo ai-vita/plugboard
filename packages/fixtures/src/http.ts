@@ -4,6 +4,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 
 export type FetchHandler = (request: Request) => Response | Promise<Response>;
 
@@ -73,7 +75,9 @@ function toRequest(origin: string, req: IncomingMessage, signal: AbortSignal): R
   }
   const method = req.method ?? "GET";
   const hasBody = method !== "GET" && method !== "HEAD";
-  return new Request(new URL(req.url ?? "/", origin), {
+  // Concatenate rather than resolve, so a target like `//evil.example/x` stays a path on this origin.
+  const target = req.url ?? "/";
+  return new Request(new URL(`${origin}${target.startsWith("/") ? "" : "/"}${target}`), {
     method,
     headers,
     signal,
@@ -93,26 +97,10 @@ async function writeResponse(response: Response, res: ServerResponse): Promise<v
     res.end();
     return;
   }
-  // flushHeaders lets SSE clients see the response before the first event.
+  // flushHeaders lets SSE clients see the response before the first event. pipeline handles
+  // backpressure, and cancels the body when the client goes away.
   res.flushHeaders();
-  const reader = response.body.getReader();
-  const stop = () => void reader.cancel().catch(() => {});
-  res.once("close", stop);
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done || res.destroyed) break;
-      if (!res.write(value)) {
-        await new Promise((resolve) => {
-          res.once("drain", resolve);
-          res.once("close", resolve);
-        });
-      }
-    }
-  } finally {
-    res.off("close", stop);
-  }
-  res.end();
+  await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), res);
 }
 
 /** A JSON response with the given status. */
