@@ -5,6 +5,7 @@ export const ERROR_STATUS = {
   unauthorized: 401,
   forbidden: 403,
   not_found: 404,
+  method_not_allowed: 405,
   validation: 400,
   conflict: 409,
   blocked_url: 400,
@@ -32,6 +33,7 @@ export interface ErrorDetailsMap {
   unauthorized: undefined;
   forbidden: { action: string };
   not_found: undefined;
+  method_not_allowed: { allow: string[] };
   validation: { issues: unknown[] };
   conflict: { field?: string } | undefined;
   blocked_url: { url: string };

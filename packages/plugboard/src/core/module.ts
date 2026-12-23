@@ -17,13 +17,17 @@ import type {
   RuntimeConnection,
 } from "./types.ts";
 
+/** The `caps.api` functions a module contributes, by namespace. */
+export type ModuleApi = { [Namespace in Exclude<keyof Api, "purge">]?: Partial<Api[Namespace]> };
+
 export interface Module {
   routes: Route[];
   /**
-   * Merged into `caps.api` by namespace; a duplicate key throws. Typed by `Api`, so a module
+   * Called once by `plugboard()` with the module dependencies; the functions it returns are
+   * merged into `caps.api` by namespace, and a duplicate key throws. Typed by `Api`, so a module
    * can only contribute functions of http-api.md §2 with their exact signatures.
    */
-  api?: { [Namespace in Exclude<keyof Api, "purge">]?: Partial<Api[Namespace]> };
+  api?(deps: ModuleDeps): ModuleApi;
 }
 
 export interface RouteInput {
@@ -32,6 +36,12 @@ export interface RouteInput {
   /** null for `public` and `token` routes; token routes call resolveGatewayContext. */
   ctx: Context | null;
   deps: ModuleDeps;
+  /**
+   * The request parsed by the handler with the route table's schemas into the `caps.api` input:
+   * query, then body, then path params (`{}` for a route without schemas; the body is left unread
+   * then). See contracts.md §5.
+   */
+  input: unknown;
 }
 
 export interface Route {

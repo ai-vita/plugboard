@@ -69,7 +69,7 @@ beforeEach(() => {
           tier: connector.policy.default ?? "allow",
         },
       ],
-      fetchedAt: query.refresh === "1" ? "2026-12-23T11:00:00.000Z" : T0,
+      fetchedAt: query.refresh === true ? "2026-12-23T11:00:00.000Z" : T0,
     }),
     "connections.connect": () => ({ status: "connected" }),
     "connections.update": ({ body }) =>
@@ -201,7 +201,10 @@ describe("queries", () => {
     await waitFor(() => expect(result.current.connector.data).toBeDefined());
     await act(() => result.current.tools.refresh());
     expect(result.current.tools.data?.fetchedAt).toBe("2026-12-23T11:00:00.000Z");
-    expect(api.callsOf("connections.tools").map((c) => c.query)).toEqual([{}, { refresh: "1" }]);
+    expect(api.callsOf("connections.tools").map((c) => c.query)).toEqual([
+      { refresh: false },
+      { refresh: true },
+    ]);
     // The connector's toolsFetchedAt changed, so it loads again.
     await waitFor(() => expect(gets("connectors.get")).toBe(2));
   });
