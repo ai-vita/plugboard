@@ -28,17 +28,34 @@ const FIELD_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 /** A `{variable}` in a header's value template. */
 const TEMPLATE_VARIABLE = /\{([^{}\s]+)\}/g;
 
-/** Characters a header value can never hold (Fetch: no NUL, CR or LF). */
-const FORBIDDEN_VALUE_CHARS = /[\r\n\0]/;
+/** Line breaks and NUL: never in a header value (Fetch), and the classic injection. */
+const LINE_BREAKS = /[\r\n\0]/;
 
 /**
- * Header names a connector may not declare: they belong to the HTTP connection or to the MCP
- * transport, and setting them would break or hijack the request (auth.md §2).
+ * Anything else the HTTP stack cannot send, or sends mangled: other control characters and
+ * non-ASCII (a pasted zero-width space). A key is printable ASCII, so only tab and 0x20–0x7E pass.
+ */
+const UNSENDABLE = /[^\t\x20-\x7e]/;
+
+const valueProblem = (value: string): string | undefined =>
+  LINE_BREAKS.test(value)
+    ? "A header value cannot contain line breaks or NUL"
+    : UNSENDABLE.test(value)
+      ? "A header value can only contain printable ASCII characters"
+      : undefined;
+
+/**
+ * Header names a connector may not declare (auth.md §2): they belong to the HTTP connection or to
+ * the MCP transport, and setting them would break or hijack the request; or the checked fetch
+ * keeps them on a cross-origin redirect (`CROSS_ORIGIN_HEADERS` in checked-fetch.ts), so a key in
+ * them would leave the connector's origin (security.md §1).
  */
 const RESERVED_NAMES = new Set([
   "accept",
   "accept-encoding",
+  "accept-language",
   "connection",
+  "content-language",
   "content-encoding",
   "content-length",
   "content-type",
@@ -52,6 +69,7 @@ const RESERVED_NAMES = new Set([
   "trailer",
   "transfer-encoding",
   "upgrade",
+  "user-agent",
 ]);
 
 const isReservedName = (name: string): boolean => {
@@ -96,6 +114,19 @@ export function renderHeaders(
   decls: readonly HeaderDecl[],
   headerValues: Record<string, string> | undefined,
 ): Record<string, string> {
+  return renderHeaderSet(decls, headerValues).headers;
+}
+
+interface RenderedHeaders {
+  headers: Record<string, string>;
+  /** Every value that went into a header (request values, defaults, whole headers): redact these. */
+  secrets: string[];
+}
+
+function renderHeaderSet(
+  decls: readonly HeaderDecl[],
+  headerValues: Record<string, string> | undefined,
+): RenderedHeaders {
   const issues: Issue[] = [];
   const seen = new Set<string>();
   decls.forEach((decl, index) => {
@@ -122,17 +153,15 @@ export function renderHeaders(
 
   // Values are checked before they are used, so an issue names the request key that holds them.
   for (const key of Object.keys(values)) {
-    if (FORBIDDEN_VALUE_CHARS.test(values[key] ?? "")) {
-      issues.push({
-        path: ["body", "headerValues", key],
-        message: "A header value cannot contain line breaks or NUL",
-      });
-    }
+    const message = valueProblem((values[key] ?? "").trim());
+    if (message) issues.push({ path: ["body", "headerValues", key], message });
   }
   if (issues.length > 0)
     throw new PlugboardError("validation", "Invalid header values", { issues });
 
-  const rendered: Record<string, string> = {};
+  // No prototype, so a header named `__proto__` is kept like any other.
+  const rendered: Record<string, string> = Object.create(null);
+  const secrets = new Set<string>();
   let missing = false;
   decls.forEach((decl, index) => {
     const isRequired = decl.isRequired !== false;
@@ -144,6 +173,7 @@ export function renderHeaders(
         return;
       }
       value = own;
+      secrets.add(own);
     } else {
       const names = templateVariables(decl.value);
       if (!isRequired && names.length > 0 && names.every((n) => given(values, n) === undefined)) {
@@ -160,13 +190,15 @@ export function renderHeaders(
         else missing = true;
       }
       if (resolved.size < names.length) return;
+      for (const part of resolved.values()) if (part) secrets.add(part);
       value = decl.value.replace(TEMPLATE_VARIABLE, (_m, name: string) => resolved.get(name) ?? "");
       value = value.trim();
     }
-    if (FORBIDDEN_VALUE_CHARS.test(value)) {
+    const problem = valueProblem(value);
+    if (problem) {
       issues.push({
         path: ["connector", "headers", index, "value"],
-        message: "The header's template or defaults contain line breaks or NUL",
+        message: `The header's template or defaults: ${problem.toLowerCase()}`,
       });
       return;
     }
@@ -175,6 +207,7 @@ export function renderHeaders(
       return;
     }
     rendered[decl.name] = value;
+    secrets.add(value);
   });
   if (issues.length > 0) {
     throw new PlugboardError("validation", "The connector declares headers that cannot be sent", {
@@ -182,26 +215,39 @@ export function renderHeaders(
     });
   }
   if (missing) throw required();
-  return rendered;
+  return { headers: rendered, secrets: [...secrets] };
 }
 
-/** Replaces every header value in an upstream error's message, so no API ever returns one. */
-function redactValues(error: PlugboardError, headers: Record<string, string>): PlugboardError {
-  if (!isPlugboardError(error, "upstream_error")) return error;
-  let message = error.details.message;
-  const secrets = Object.values(headers)
-    .filter((v) => v.length > 0)
-    .sort((a, b) => b.length - a.length);
-  for (const secret of secrets) message = message.split(secret).join("[redacted]");
-  if (message === error.details.message) return error;
-  const { status } = error.details;
-  return new PlugboardError("upstream_error", error.message, {
+/** Replaces every secret in a text, longest first, so no API or log ever shows one. */
+function redactor(secrets: readonly string[]): (text: string) => string {
+  const ordered = [...secrets].filter((v) => v.length > 0).sort((a, b) => b.length - a.length);
+  return (text) => ordered.reduce((out, secret) => out.split(secret).join("[redacted]"), text);
+}
+
+/**
+ * Maps a failed verification to a `PlugboardError` with the secrets redacted. The raw message is
+ * redacted before `toUpstreamError` cuts it to length, so a key across the cut cannot leak in part.
+ */
+function upstreamFailure(error: unknown, redact: (text: string) => string): PlugboardError {
+  if (error instanceof Error && !(error instanceof PlugboardError)) {
+    error.message = redact(error.message);
+  }
+  const mapped = toUpstreamError(error);
+  if (!isPlugboardError(mapped, "upstream_error")) return mapped;
+  const message = redact(mapped.details.message);
+  if (message === mapped.details.message) return mapped;
+  const { status } = mapped.details;
+  return new PlugboardError("upstream_error", mapped.message, {
     ...(status !== undefined && { status }),
     message,
   });
 }
 
-/** A compare-and-swap update that re-reads and retries when another write won. */
+/**
+ * A compare-and-swap update that re-reads and retries when another write won. Like the tool cache
+ * refresh below, a copy of the private helper in modules/oauth.ts: that file is #6's, and #15 may
+ * only add its call there (contracts.md §5).
+ */
 async function casUpdate(
   deps: ModuleDeps,
   orgId: string,
@@ -224,12 +270,23 @@ async function casUpdate(
 }
 
 /** Lists tools through the verified client and refreshes the cache; never fails the caller. */
-async function refreshToolCache(deps: ModuleDeps, connector: Connector, client: McpClient) {
+async function refreshToolCache(
+  deps: ModuleDeps,
+  connector: Connector,
+  client: McpClient,
+  redact: (text: string) => string,
+) {
   try {
     const tools = await listToolDefs(client, AbortSignal.timeout(toolRefresh.timeoutMs));
     await updateToolCache(deps.store, connector.orgId, connector.id, tools);
   } catch (error) {
-    const detail = isPlugboardError(error) ? `${error.code}: ${error.message}` : String(error);
+    const detail = redact(
+      isPlugboardError(error, "upstream_error")
+        ? `${error.code}: ${error.message}: ${error.details.message}`
+        : isPlugboardError(error)
+          ? `${error.code}: ${error.message}`
+          : String(error),
+    );
     console.warn(
       `[plugboard] could not refresh the tool cache of connector ${connector.id}: ${detail}`,
     );
@@ -248,7 +305,8 @@ export async function connectWithHeaders(
   connection: Connection,
   headerValues: Record<string, string> | undefined,
 ): Promise<{ status: "connected" }> {
-  const headers = renderHeaders(connector.headers ?? [], headerValues);
+  const { headers, secrets } = renderHeaderSet(connector.headers ?? [], headerValues);
+  const redact = redactor(secrets);
 
   let client: McpClient;
   try {
@@ -258,7 +316,7 @@ export async function connectWithHeaders(
     if (status === 401 || status === 403) {
       throw new PlugboardError("invalid_credentials", "The server rejected these headers");
     }
-    throw redactValues(toUpstreamError(error), headers);
+    throw upstreamFailure(error, redact);
   }
 
   try {
@@ -278,7 +336,7 @@ export async function connectWithHeaders(
     if (!written) {
       throw new PlugboardError("conflict", "The connection was deleted while connecting");
     }
-    await refreshToolCache(deps, connector, client);
+    await refreshToolCache(deps, connector, client, redact);
   } finally {
     await client.close().catch(() => {});
   }

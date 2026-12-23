@@ -110,6 +110,26 @@ describe("renderHeaders", () => {
     }
   });
 
+  test("a value the HTTP stack cannot send fails validation", () => {
+    for (const bad of ["key\u200b", "a\x01b", "kéy"]) {
+      const error = caught(() => renderHeaders([{ name: "X-API-Key" }], { "X-API-Key": bad }));
+      expect(error.code).toBe("validation");
+      expect(error.details).toEqual({
+        issues: [{ path: ["body", "headerValues", "X-API-Key"], message: expect.any(String) }],
+      });
+    }
+    expect(renderHeaders([{ name: "X-API-Key" }], { "X-API-Key": "a\tb c~" })).toEqual({
+      "X-API-Key": "a\tb c~",
+    });
+  });
+
+  test("a header named __proto__ is kept like any other", () => {
+    const values = JSON.parse('{"__proto__": "v"}') as Record<string, string>;
+    expect(Object.entries(renderHeaders([{ name: "__proto__" }], values))).toEqual([
+      ["__proto__", "v"],
+    ]);
+  });
+
   test("a template or default with a line break fails validation", () => {
     const decls: HeaderDecl[] = [
       { name: "X-A", value: "{v}", variables: { v: { default: "a\nb" } } },
@@ -127,6 +147,10 @@ describe("renderHeaders", () => {
       [{ name: "Host" }],
       [{ name: "mcp-session-id" }],
       [{ name: "Proxy-Authorization" }],
+      // Kept by the checked fetch on a cross-origin redirect, so a key there would leave the origin.
+      [{ name: "User-Agent" }],
+      [{ name: "Accept-Language" }],
+      [{ name: "Content-Language" }],
       [{ name: "X-Key" }, { name: "x-key" }],
     ]) {
       expect(caught(() => renderHeaders(decls, { "X-Key": "k" })).code).toBe("validation");
@@ -352,12 +376,27 @@ describe("connect with API-key headers", () => {
     ).resolves.toEqual({ status: "connected" });
   });
 
-  test("an upstream error message never carries a header value", async () => {
-    // A server that answers 500 and echoes the key back in its body.
+  test("a 403 with the headers is invalid_credentials too", async () => {
     const s = await setup();
-    const echo = await startEchoingServer();
-    closers.push(echo.close);
-    await s.store.connectors.update("org_a", s.connector.id, { url: echo.url });
+    const stub = await startStubServer("X-API-Key", () => ({ status: 403, body: "forbidden" }));
+    closers.push(stub.close);
+    await s.store.connectors.update("org_a", s.connector.id, { url: stub.url });
+    const res = await connect(s, { scope: "shared", headerValues: { "X-API-Key": "k" } });
+    expect(await res.json()).toMatchObject({ error: { code: "invalid_credentials" } });
+    expect(await s.store.connections.find("org_a", s.connector.id, null)).toMatchObject({
+      status: "pending",
+      secrets: null,
+    });
+  });
+
+  test("an upstream error message never carries a header value", async () => {
+    const s = await setup();
+    const stub = await startStubServer("X-API-Key", (key) => ({
+      status: 500,
+      body: `bad key ${key}`,
+    }));
+    closers.push(stub.close);
+    await s.store.connectors.update("org_a", s.connector.id, { url: stub.url });
     const res = await connect(s, {
       scope: "shared",
       headerValues: { "X-API-Key": "sekrit-value" },
@@ -366,19 +405,58 @@ describe("connect with API-key headers", () => {
     expect(res.status, JSON.stringify(body)).toBe(502);
     expect(body).toMatchObject({ error: { code: "upstream_error" } });
     expect(JSON.stringify(body)).not.toContain("sekrit-value");
+    expect(JSON.stringify(body)).toContain("[redacted]");
+  });
+
+  test("a template's variable is redacted even when the server echoes only the variable", async () => {
+    const s = await setup({
+      decls: [{ name: "Authorization", value: "Bearer {api_key}", variables: { api_key: {} } }],
+    });
+    const stub = await startStubServer("Authorization", (value) => ({
+      status: 500,
+      body: `bad token ${value.replace(/^Bearer /, "")}`,
+    }));
+    closers.push(stub.close);
+    await s.store.connectors.update("org_a", s.connector.id, { url: stub.url });
+    const res = await connect(s, { scope: "shared", headerValues: { api_key: "sk-SECRETVALUE" } });
+    const body = JSON.stringify(await res.json());
+    expect(body).toContain("upstream_error");
+    expect(body).not.toContain("SECRETVALUE");
+  });
+
+  test("a key across the length cut of an upstream message does not leak in part", async () => {
+    const s = await setup();
+    const key = "sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    const stub = await startStubServer("X-API-Key", (value) => ({
+      status: 500,
+      body: `${"x".repeat(260)} ${value}`,
+    }));
+    closers.push(stub.close);
+    await s.store.connectors.update("org_a", s.connector.id, { url: stub.url });
+    const res = await connect(s, { scope: "shared", headerValues: { "X-API-Key": key } });
+    const body = JSON.stringify(await res.json());
+    expect(body).toContain("upstream_error");
+    expect(body).not.toContain("sk-ABC");
   });
 });
 
-/** Answers 401 to a request without X-API-Key and 500 echoing the key back otherwise. */
-async function startEchoingServer(): Promise<{ url: string; close: () => Promise<void> }> {
+/**
+ * A server that answers 401 to a request without `header`, and otherwise `respond(value)`, so a
+ * test can choose the status and echo the key back.
+ */
+async function startStubServer(
+  header: string,
+  respond: (value: string) => { status: number; body: string },
+): Promise<{ url: string; close: () => Promise<void> }> {
   const { createServer } = await import("node:http");
   const server = createServer((req, res) => {
-    const key = req.headers["x-api-key"];
-    if (!key) {
+    const value = req.headers[header.toLowerCase()];
+    if (typeof value !== "string") {
       res.writeHead(401, { "content-type": "application/json" }).end("{}");
       return;
     }
-    res.writeHead(500, { "content-type": "text/plain" }).end(`bad key ${String(key)}`);
+    const { status, body } = respond(value);
+    res.writeHead(status, { "content-type": "text/plain" }).end(body);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
