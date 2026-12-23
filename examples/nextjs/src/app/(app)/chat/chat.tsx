@@ -39,6 +39,9 @@ export function Chat({ threadId }: { threadId: string }) {
   const { messages, sendMessage, isLoading, error, stop } = useChat({
     connection: fetchServerSentEvents("/api/harness/run"),
     threadId,
+    // Server-authoritative: a reload shows the harness session's transcript, so a real model
+    // never answers with context that the page does not show.
+    persistence: true,
   });
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
