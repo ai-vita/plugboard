@@ -30,7 +30,9 @@ jobs:
     environment: npm
     permissions:
       contents: read
-      id-token: write # npm provenance
+      # No id-token: with it, pnpm tries npm trusted publishing (OIDC) first, which fails with
+      # 404 for a package that has no trusted publisher yet. Add `id-token: write` back with
+      # provenance once the repository is public (#27).
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -67,10 +69,8 @@ jobs:
         working-directory: packages/plugboard
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          # npm only accepts provenance from public repositories.
-          PROVENANCE: ${{ github.event.repository.visibility == 'public' && '--provenance' || '' }}
         run: |
-          pnpm publish --access public --no-git-checks $PROVENANCE
+          pnpm publish --access public --no-git-checks
           echo "Published plugboard@${{ steps.version.outputs.version }}." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Warn when the version is already on npm
