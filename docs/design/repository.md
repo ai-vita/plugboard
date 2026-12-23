@@ -11,6 +11,6 @@ examples/nextjs/           the example app
 docs/design/               the design (start at README.md); docs/manual-verification.md
 ```
 
-- Dependencies: `@modelcontextprotocol/client` and `@modelcontextprotocol/server` ^2.6.0 (a range, so they dedupe with ai-mcp's); peers `@tanstack/ai` ^2, `@tanstack/ai-mcp` ^1.5.0, `@tanstack/ai-skills` ^1.0.8, `@tanstack/ai-harness` ^0.9.0, `drizzle-orm`, `react` ^19.
+- Dependencies: `@modelcontextprotocol/client` and `@modelcontextprotocol/server` ^2.6.0 (a range, so they dedupe with ai-mcp's); peers `@tanstack/ai` ^1.15.0 (the range ai-mcp 1.5, ai-skills 1.0.8 and ai-harness 0.9 depend on; there is no 2.x), `@tanstack/ai-mcp` ^1.5.0, `@tanstack/ai-skills` ^1.0.8, `@tanstack/ai-harness` ^0.9.0, `drizzle-orm` ^0.45.0, `react` ^19, all optional so a host loads only what its subpath exports need. Runtime dependencies of the core: undici, ipaddr.js and zod ^4 (the MCP SDK v2 needs zod 4).
 - CI on every PR: typecheck, lint, unit tests, Drizzle tests on Postgres (PGlite) and MySQL, registry build, example build, Playwright E2E.
 - Package name `plugboard` (unscoped) on npm. Git history: atomic commits, no squash merges (AGENTS.md).
