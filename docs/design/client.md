@@ -16,6 +16,6 @@ Components ship as a shadcn registry (`registry/registry.json`, built with `shad
 - `plugboard-connector-detail`: status of the shared and personal connections, connect and disconnect, API-key form from `headers_required`, client ID form from `client_registration_required`, tool list with a three-tier policy control per tool and a connector default, the gateway Ask setting.
 - `plugboard-connect-button`.
 - `plugboard-skill-list`, `plugboard-skill-install` (GitHub and search), `plugboard-skill-upload`, `plugboard-skill-editor` (file tree and text editor), update check.
-- `plugboard-access-tokens`: list, create (shows the token once with copy buttons for the Claude Code command and a Cursor `mcp.json` snippet), delete.
+- `plugboard-access-tokens`: list (name, prefix, created, last used, expiry or "Expired"), create with a name and an optional expiry (shows the token once with copy buttons for the token, the Claude Code command and a Cursor `mcp.json` snippet, until the member closes it), delete after an inline confirmation. Props: `serverUrl`, the gateway URL in the snippets, defaulting to the page's origin plus the provider's `basePath` and `/mcp` (set it when the handler is on another origin), and `serverName`, the name the clients give the server (default `plugboard`).
 
-Components receive data only through the hooks and never call `fetch` themselves.
+Components receive data only through the hooks and never call `fetch` themselves. They build on the host's shadcn primitives (`registryDependencies` such as `button`, `card`, `input` and `label`) and list `plugboard` in `dependencies`, so `shadcn add` installs both.

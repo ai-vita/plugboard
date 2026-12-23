@@ -91,7 +91,9 @@
       "name": "plugboard-access-tokens",
       "type": "registry:block",
       "title": "Access tokens",
-      "description": "List, create and delete personal access tokens for the MCP gateway.",
+      "description": "Personal access tokens for the MCP gateway: list, create (shown once, with copy buttons for a Claude Code command and a Cursor mcp.json snippet) and delete.",
+      "dependencies": ["plugboard"],
+      "registryDependencies": ["button", "card", "input", "label"],
       "files": [
         {
           "path": "registry/plugboard/plugboard-access-tokens/plugboard-access-tokens.tsx",
