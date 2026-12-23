@@ -1,0 +1,29 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const port = 3100;
+const baseURL = `http://localhost:${port}`;
+
+// E2E runs against a production build (testing.md §3) with the scripted model, so it needs no
+// model key and no other service.
+export default defineConfig({
+  testDir: "e2e",
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  use: { baseURL, trace: "retain-on-failure" },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  webServer: {
+    command: `pnpm build && pnpm start --port ${port}`,
+    url: `${baseURL}/sign-in`,
+    timeout: 300_000,
+    reuseExistingServer: !process.env.CI,
+    env: {
+      PLUGBOARD_E2E: "1",
+      PLUGBOARD_FAKE_MODEL: "1",
+      PLUGBOARD_DATA_DIR: ".data/e2e",
+      BETTER_AUTH_URL: baseURL,
+      // A test-only secret; a real deployment sets its own.
+      BETTER_AUTH_SECRET: "plugboard-e2e-secret-not-for-production-use",
+    },
+  },
+});
