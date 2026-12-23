@@ -1,5 +1,7 @@
 // The only way the core reaches storage (contracts.md §4). Every method of a table that has an
-// `orgId` is scoped by it, so a bug cannot read another organization's rows.
+// `orgId` is scoped by it, so a bug cannot read another organization's rows. Patches change only
+// the keys their types allow; a store ignores any other key, even in a cast object. List order
+// is not part of the contract.
 
 import type {
   AccessToken,
@@ -39,7 +41,7 @@ export interface Store {
     ): Promise<Connection | null>;
     /**
      * Creates the row for (connectorId, ownerUserId), or returns the existing one unchanged,
-     * keeping its status and secrets.
+     * keeping its status and secrets. `not_found` unless the connector is in `row.orgId`.
      */
     upsertPending(row: NewConnection): Promise<Connection>;
     /**
@@ -89,10 +91,14 @@ export interface Store {
   /**
    * In one transaction, deletes what integration.md §7 lists for the target and returns a ref
    * for every deleted skill, so the caller can purge `SkillFiles`. Skill files themselves are
-   * not deleted here. A target with neither id is a `validation` error.
+   * not deleted here. A target with neither id, or with an empty one, is a `validation` error.
    */
   purge(target: { orgId?: string; userId?: string }): Promise<{ skills: SkillRef[] }>;
-  /** Runs `fn` with a store whose writes commit together, or not at all when `fn` throws. */
+  /**
+   * Runs `fn` with a store whose writes commit together, or not at all when `fn` throws. Inside
+   * `fn`, use the store it receives. A nested `transaction` call on that store rolls back only
+   * its own writes when it throws, like a savepoint.
+   */
   transaction<T>(fn: (store: Store) => Promise<T>): Promise<T>;
 }
 

@@ -1,5 +1,7 @@
 // runStoreContractTests (contracts.md §4): the suite every Store implementation must pass.
-// Call it from a test file: runStoreContractTests(() => createMemoryStore()).
+// Call it from a test file: runStoreContractTests(() => createMemoryStore()). `makeStore` must
+// return an empty store for each test: the suite reuses fixed org ids and token hashes. List
+// order is not part of the contract, so the suite compares sets.
 
 import { beforeEach, describe, expect, test } from "vitest";
 import { isPlugboardError } from "../errors.ts";
@@ -163,6 +165,42 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       await expectCode(store.connectors.update(ORG_A, "con_missing", { title: "x" }), "not_found");
     });
 
+    test("null in a patch clears the column", async () => {
+      const c = await store.connectors.create(
+        connectorRow({
+          description: "d",
+          iconUrl: "https://x.example/i.png",
+          headers: [{ name: "X-Key" }],
+          tools: { tools: [], fetchedAt: "2026-12-23T00:00:00.000Z" },
+        }),
+      );
+      await store.connectors.update(ORG_A, c.id, { client: secret("pb1.a.b.c.d") });
+      const cleared = await store.connectors.update(ORG_A, c.id, {
+        description: null,
+        iconUrl: null,
+        headers: null,
+        tools: null,
+        client: null,
+      });
+      expect(cleared).toMatchObject({
+        description: null,
+        iconUrl: null,
+        headers: null,
+        tools: null,
+        client: null,
+      });
+      expect(await store.connectors.get(ORG_A, c.id)).toEqual(cleared);
+    });
+
+    test("a patch cannot change ids, scoping or creators, even when cast", async () => {
+      const c = await store.connectors.create(connectorRow());
+      const sneaky = { title: "T", id: "con_other", orgId: ORG_B, createdBy: BOB };
+      await store.connectors.update(ORG_A, c.id, sneaky as Record<string, unknown>);
+      const stored = await store.connectors.get(ORG_A, c.id);
+      expect(stored).toMatchObject({ id: c.id, orgId: ORG_A, createdBy: ALICE, title: "T" });
+      expect(await store.connectors.list(ORG_B)).toEqual([]);
+    });
+
     test("delete also deletes its connections", async () => {
       const c = await store.connectors.create(connectorRow());
       const keep = await store.connectors.create(connectorRow({ slug: "linear" }));
@@ -187,6 +225,15 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       expect(c.id).toMatch(/^cnx_[0-9A-Z]{26}$/);
       expect(c).toMatchObject({ ...connectionRow(connectorId), version: 0, credentialsVersion: 0 });
       expect(await store.connections.get(ORG_A, c.id)).toEqual(c);
+    });
+
+    test("upsertPending needs the connector in the same organization", async () => {
+      await expectCode(
+        store.connections.upsertPending(connectionRow(connectorId, { orgId: ORG_B })),
+        "not_found",
+      );
+      await expectCode(store.connections.upsertPending(connectionRow("con_missing")), "not_found");
+      expect(await store.connections.listForUser(ORG_B, ALICE)).toEqual([]);
     });
 
     test("upsertPending keeps an existing row's status and secrets", async () => {
@@ -251,6 +298,64 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       expect(u2).toMatchObject({ version: 2, credentialsVersion: 1, status: "active" });
       expect(u2?.expiresAt?.getTime()).toBe(expiresAt.getTime());
       expect(await store.connections.get(ORG_A, c.id)).toEqual(u2);
+    });
+
+    test("update of a missing row, or one in another org, is not_found, also with a version", async () => {
+      const c = await store.connections.upsertPending(connectionRow(connectorId));
+      await expectCode(
+        store.connections.update(ORG_A, "cnx_missing", { accountLabel: "x" }),
+        "not_found",
+      );
+      await expectCode(
+        store.connections.update(ORG_B, c.id, { accountLabel: "x" }, 0),
+        "not_found",
+      );
+    });
+
+    test("null in a patch clears the column", async () => {
+      const c = await store.connections.upsertPending(connectionRow(connectorId));
+      await store.connections.update(ORG_A, c.id, {
+        secrets: secret("pb1.a.b.c.d"),
+        expiresAt: new Date(),
+        accountLabel: "a",
+        authType: "oauth",
+      });
+      const cleared = await store.connections.update(ORG_A, c.id, {
+        secrets: null,
+        expiresAt: null,
+        accountLabel: null,
+        authType: null,
+      });
+      expect(cleared).toMatchObject({
+        secrets: null,
+        expiresAt: null,
+        accountLabel: null,
+        authType: null,
+      });
+      expect(await store.connections.get(ORG_A, c.id)).toEqual(cleared);
+    });
+
+    test("a patch cannot change ids, scoping, owner or version, even when cast", async () => {
+      const c = await store.connections.upsertPending(connectionRow(connectorId));
+      const sneaky = {
+        accountLabel: "x",
+        id: "cnx_other",
+        orgId: ORG_B,
+        connectorId: "con_other",
+        ownerUserId: BOB,
+        version: 41,
+        createdBy: BOB,
+      };
+      const u = await store.connections.update(ORG_A, c.id, sneaky as Record<string, unknown>);
+      expect(u).toMatchObject({
+        id: c.id,
+        orgId: ORG_A,
+        connectorId,
+        ownerUserId: null,
+        version: 1,
+        createdBy: ALICE,
+        accountLabel: "x",
+      });
     });
 
     test("compare-and-swap: a stale expectedVersion returns null and changes nothing", async () => {
@@ -322,6 +427,25 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       const ids = (await store.skills.list(ORG_A, ALICE)).map((s) => s.id).sort();
       expect(ids).toEqual([org.id, alice.id].sort());
       expect((await store.skills.list(ORG_A, null)).map((s) => s.id)).toEqual([org.id]);
+    });
+
+    test("deleting a skill leaves its files to SkillFiles", async () => {
+      const s = await store.skills.create(skillRow());
+      await store.skillFiles.write(s.id, "SKILL.md", new Uint8Array([1]));
+      await store.skills.delete(ORG_A, s.id);
+      expect(await store.skillFiles.list(s.id)).toEqual([{ path: "SKILL.md", size: 1 }]);
+    });
+
+    test("a patch cannot move a skill to another org or owner, even when cast", async () => {
+      const s = await store.skills.create(skillRow());
+      const sneaky = { revision: 2, orgId: ORG_B, ownerUserId: BOB, id: "skl_other" };
+      await store.skills.update(ORG_A, s.id, sneaky as Record<string, unknown>);
+      expect(await store.skills.get(ORG_A, s.id)).toMatchObject({
+        id: s.id,
+        orgId: ORG_A,
+        ownerUserId: null,
+        revision: 2,
+      });
     });
 
     test("update and delete are scoped and check names", async () => {
@@ -515,8 +639,21 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       expect(await store.connections.get(ORG_A, ids[`${ORG_A}:shared`] as string)).not.toBeNull();
     });
 
-    test("needs a target", async () => {
+    test("leaves skill files to SkillFiles", async () => {
+      const ids = await seed();
+      await store.skillFiles.write(
+        ids[`${ORG_A}:orgskill`] as string,
+        "SKILL.md",
+        new Uint8Array([1]),
+      );
+      await store.purge({ orgId: ORG_A });
+      expect(await store.skillFiles.list(ids[`${ORG_A}:orgskill`] as string)).toHaveLength(1);
+    });
+
+    test("needs a non-empty target", async () => {
       await expectCode(store.purge({}), "validation");
+      await expectCode(store.purge({ userId: "" }), "validation");
+      await expectCode(store.purge({ orgId: "", userId: ALICE }), "validation");
     });
   });
 
@@ -529,6 +666,48 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       });
       expect(await store.connectors.get(ORG_A, result)).not.toBeNull();
       expect((await store.connections.listByConnector(ORG_A, result)).length).toBe(1);
+    });
+
+    test("reads its own writes inside the transaction", async () => {
+      await store.transaction(async (tx) => {
+        const c = await tx.connectors.create(connectorRow());
+        expect(await tx.connectors.get(ORG_A, c.id)).not.toBeNull();
+        const cnx = await tx.connections.upsertPending(connectionRow(c.id));
+        expect((await tx.connections.update(ORG_A, cnx.id, { status: "active" }, 0))?.version).toBe(
+          1,
+        );
+        expect((await tx.connections.get(ORG_A, cnx.id))?.status).toBe("active");
+      });
+    });
+
+    test("rolls back compare-and-swap updates, cascades and purges", async () => {
+      const c = await store.connectors.create(connectorRow());
+      const cnx = await store.connections.upsertPending(connectionRow(c.id));
+      const s = await store.skills.create(skillRow());
+      await expect(
+        store.transaction(async (tx) => {
+          await tx.connections.update(ORG_A, cnx.id, { status: "active" }, 0);
+          await tx.connectors.delete(ORG_A, c.id);
+          await tx.purge({ orgId: ORG_A });
+          throw new Error("boom");
+        }),
+      ).rejects.toThrow("boom");
+      expect(await store.connections.get(ORG_A, cnx.id)).toEqual(cnx);
+      expect(await store.connectors.get(ORG_A, c.id)).toEqual(c);
+      expect(await store.skills.get(ORG_A, s.id)).toEqual(s);
+    });
+
+    test("a nested transaction that throws rolls back only its own writes", async () => {
+      await store.transaction(async (tx) => {
+        await tx.connectors.create(connectorRow({ slug: "outer" }));
+        await tx
+          .transaction(async (inner) => {
+            await inner.connectors.create(connectorRow({ slug: "inner" }));
+            throw new Error("inner");
+          })
+          .catch(() => undefined);
+      });
+      expect((await store.connectors.list(ORG_A)).map((c) => c.slug)).toEqual(["outer"]);
     });
 
     test("rolls back every write of a function that throws", async () => {

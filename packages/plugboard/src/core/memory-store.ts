@@ -1,12 +1,24 @@
 // In-memory Store for unit tests (contracts.md §4). Not for production: data lives in one
 // process. Every read-compare-write runs synchronously, so compare-and-swap is atomic.
-// Transactions run one at a time and roll back by restoring a snapshot; a write made outside
-// the transaction while one runs is lost if the transaction rolls back.
+// Transactions run one at a time and roll back by restoring a snapshot. While one runs, calls
+// on the outer store wait for it to end, so they neither see its uncommitted writes nor get
+// lost when it rolls back; inside the transaction, use the store it receives (calling the
+// outer store there waits forever). A nested transaction rolls back on its own, like a
+// savepoint.
 
 import { PlugboardError } from "./errors.ts";
 import { newId } from "./ids.ts";
 import { ownerKey, type Store, skillRef } from "./store.ts";
-import type { AccessToken, Connection, Connector, Skill, SkillRef } from "./types.ts";
+import type {
+  AccessToken,
+  Connection,
+  ConnectionPatch,
+  Connector,
+  ConnectorPatch,
+  Skill,
+  SkillPatch,
+  SkillRef,
+} from "./types.ts";
 
 interface State {
   connectors: Map<string, Connector>;
@@ -19,9 +31,44 @@ interface State {
 
 const copy = <T>(value: T): T => structuredClone(value);
 
-function definedOnly<T extends object>(patch: T): Partial<T> {
-  return Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as Partial<T>;
+/** The patch's defined values for the allowed keys only, so ids and scoping cannot change. */
+function pick<T extends object>(patch: T, allowed: readonly string[]): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(copy(patch)).filter(([k, v]) => v !== undefined && allowed.includes(k)),
+  ) as Partial<T>;
 }
+
+const CONNECTOR_PATCH = [
+  "slug",
+  "title",
+  "description",
+  "iconUrl",
+  "catalogId",
+  "source",
+  "url",
+  "sharing",
+  "headers",
+  "policy",
+  "client",
+  "tools",
+  "enabled",
+] as const satisfies readonly (keyof ConnectorPatch)[];
+const CONNECTION_PATCH = [
+  "status",
+  "authType",
+  "secrets",
+  "expiresAt",
+  "accountLabel",
+  "credentialsVersion",
+] as const satisfies readonly (keyof ConnectionPatch)[];
+const SKILL_PATCH = [
+  "name",
+  "description",
+  "source",
+  "revision",
+  "sizeBytes",
+  "enabled",
+] as const satisfies readonly (keyof SkillPatch)[];
 
 function emptyState(): State {
   return {
@@ -35,7 +82,8 @@ function emptyState(): State {
 
 export function createMemoryStore(): Store {
   let state = emptyState();
-  let queue: Promise<unknown> = Promise.resolve();
+  /** Settles when the running transaction, if any, ends. */
+  let running: Promise<unknown> | null = null;
 
   const notFound = (what: string) => new PlugboardError("not_found", `${what} not found`);
   const conflict = (field: string, message: string) =>
@@ -78,7 +126,7 @@ export function createMemoryStore(): Store {
     return refs;
   }
 
-  const store: Store = {
+  const impl: Store = {
     connectors: {
       async list(orgId) {
         return [...state.connectors.values()].filter((c) => c.orgId === orgId).map(copy);
@@ -102,7 +150,7 @@ export function createMemoryStore(): Store {
       async update(orgId, id, patch) {
         const row = inOrg(state.connectors, orgId, id);
         if (!row) throw notFound("connector");
-        const changes = definedOnly(copy(patch));
+        const changes = pick(patch, CONNECTOR_PATCH);
         if (changes.slug !== undefined && slugTaken(orgId, changes.slug, id)) {
           throw conflict("slug", `slug ${changes.slug} is taken`);
         }
@@ -147,8 +195,10 @@ export function createMemoryStore(): Store {
         return null;
       },
       async upsertPending(row) {
+        if (!inOrg(state.connectors, row.orgId, row.connectorId)) throw notFound("connector");
         for (const c of state.connections.values()) {
           if (
+            c.orgId === row.orgId &&
             c.connectorId === row.connectorId &&
             ownerKey(c.ownerUserId) === ownerKey(row.ownerUserId)
           ) {
@@ -173,7 +223,7 @@ export function createMemoryStore(): Store {
         if (expectedVersion !== undefined && row.version !== expectedVersion) return null;
         const updated: Connection = {
           ...row,
-          ...definedOnly(copy(patch)),
+          ...pick(patch, CONNECTION_PATCH),
           version: row.version + 1,
           updatedAt: new Date(),
         };
@@ -207,7 +257,7 @@ export function createMemoryStore(): Store {
       async update(orgId, id, patch) {
         const row = inOrg(state.skills, orgId, id);
         if (!row) throw notFound("skill");
-        const changes = definedOnly(copy(patch));
+        const changes = pick(patch, SKILL_PATCH);
         if (
           changes.name !== undefined &&
           skillNameTaken(orgId, row.ownerUserId, changes.name, id)
@@ -287,8 +337,8 @@ export function createMemoryStore(): Store {
     },
 
     async purge({ orgId, userId }) {
-      if (orgId === undefined && userId === undefined) {
-        throw new PlugboardError("validation", "purge needs an orgId, a userId or both", {
+      if ((orgId === undefined && userId === undefined) || orgId === "" || userId === "") {
+        throw new PlugboardError("validation", "purge needs a non-empty orgId, userId or both", {
           issues: [],
         });
       }
@@ -316,22 +366,60 @@ export function createMemoryStore(): Store {
       return { skills };
     },
 
-    transaction(fn) {
-      const run = async () => {
-        const snapshot = copy(state);
-        const tx: Store = { ...store, transaction: (inner) => inner(tx) };
-        try {
-          return await fn(tx);
-        } catch (error) {
-          state = snapshot;
-          throw error;
-        }
-      };
-      const result = queue.then(run, run);
-      queue = result.catch(() => undefined);
-      return result;
+    transaction: () => {
+      throw new Error("replaced below");
     },
   };
 
-  return store;
+  /** Runs `fn` on `tx`, restoring the state as it was when `fn` throws (a savepoint). */
+  async function withRollback<T>(fn: (store: Store) => Promise<T>, tx: Store): Promise<T> {
+    const snapshot = copy(state);
+    try {
+      return await fn(tx);
+    } catch (error) {
+      state = snapshot;
+      throw error;
+    }
+  }
+
+  /** The store's methods, each waiting first for a running transaction when `outside`. */
+  function view(outside: boolean): Store {
+    const wrapped = {} as Record<string, unknown>;
+    for (const [table, methods] of Object.entries(impl)) {
+      if (typeof methods === "function") {
+        wrapped[table] = outside
+          ? waitThen(methods as (...a: unknown[]) => Promise<unknown>)
+          : methods;
+        continue;
+      }
+      wrapped[table] = Object.fromEntries(
+        Object.entries(methods as Record<string, (...a: unknown[]) => Promise<unknown>>).map(
+          ([name, fn]) => [name, outside ? waitThen(fn) : fn],
+        ),
+      );
+    }
+    return wrapped as unknown as Store;
+  }
+
+  function waitThen<A extends unknown[], R>(fn: (...args: A) => Promise<R>) {
+    return async (...args: A): Promise<R> => {
+      while (running) await running.catch(() => undefined);
+      return fn(...args);
+    };
+  }
+
+  const tx = view(false);
+  tx.transaction = (fn) => withRollback(fn, tx);
+  const outer = view(true);
+  outer.transaction = async (fn) => {
+    while (running) await running.catch(() => undefined);
+    const result = withRollback(fn, tx);
+    running = result;
+    try {
+      return await result;
+    } finally {
+      if (running === result) running = null;
+    }
+  };
+  return outer;
 }
