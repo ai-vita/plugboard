@@ -30,6 +30,8 @@ function deriveKey(secret: string): Key {
 
 function checkAad(aad: string): void {
   if (aad.length === 0) throw new Error("plugboard crypto: the AAD must name a purpose and a row");
+  // UTF-8 turns every lone surrogate into U+FFFD, so two different AADs would match.
+  if (!aad.isWellFormed()) throw new Error("plugboard crypto: the AAD is not well-formed Unicode");
 }
 
 /** Strict base64url: rejects stray characters and non-canonical encodings, which Buffer accepts. */
@@ -45,7 +47,8 @@ function decodePart(part: string, name: string): Buffer {
 export function createCrypto(secrets: string[]): Cipher {
   if (secrets.length === 0) throw new Error("plugboard crypto: at least one secret is required");
   for (const secret of secrets) {
-    if (Buffer.byteLength(secret, "utf8") < MIN_SECRET_BYTES) {
+    // A missing environment variable arrives here as undefined.
+    if (typeof secret !== "string" || Buffer.byteLength(secret, "utf8") < MIN_SECRET_BYTES) {
       throw new Error(`plugboard crypto: each secret must be at least ${MIN_SECRET_BYTES} bytes`);
     }
   }
@@ -59,6 +62,9 @@ export function createCrypto(secrets: string[]): Cipher {
   return {
     encrypt(plaintext, aad) {
       checkAad(aad);
+      if (!plaintext.isWellFormed()) {
+        throw new Error("plugboard crypto: the plaintext is not well-formed Unicode");
+      }
       const iv = randomBytes(IV_BYTES);
       const cipher = createCipheriv(ALGORITHM, current.key, iv, { authTagLength: TAG_BYTES });
       cipher.setAAD(Buffer.from(aad, "utf8"));

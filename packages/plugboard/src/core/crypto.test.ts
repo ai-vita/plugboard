@@ -48,6 +48,10 @@ describe("round trip", () => {
     expect(a).not.toBe(b);
   });
 
+  test("a plaintext with a lone surrogate is refused instead of being changed", () => {
+    expect(() => crypto.encrypt("a\uD800b", ROW)).toThrow(/well-formed/);
+  });
+
   test("encryptJson and decryptJson round-trip a value", () => {
     const value = { tokens: { access_token: "a", token_type: "Bearer" } };
     const envelope = encryptJson(crypto, value, ROW);
@@ -138,6 +142,11 @@ describe("AAD binds an envelope to its purpose and row", () => {
   test("another purpose with the same id fails", () => {
     expect(() => crypto.decrypt(envelope, aad.connectorClient("cnx_01"))).toThrow(failed);
     expect(() => crypto.decrypt(envelope, aad.oauthFlow("cnx_01"))).toThrow(failed);
+  });
+
+  test("an AAD with a lone surrogate is refused, since UTF-8 would merge it with others", () => {
+    expect(() => crypto.encrypt("x", "oauth-flow:\uD800")).toThrow(/well-formed/);
+    expect(() => crypto.decrypt(envelope, "oauth-flow:\uDC00")).toThrow(/well-formed/);
   });
 
   test("an empty AAD is refused on both sides", () => {
@@ -234,6 +243,8 @@ describe("secrets", () => {
     expect(() => createCrypto(["short"])).toThrow(/at least 32 bytes/);
     expect(() => createCrypto([NEW, "short"])).toThrow(/at least 32 bytes/);
     expect(() => createCrypto(["a".repeat(32)])).not.toThrow();
+    // A missing environment variable, as in process.env.PLUGBOARD_SECRET!
+    expect(() => createCrypto([undefined as unknown as string])).toThrow(/at least 32 bytes/);
   });
 
   test("errors never contain the plaintext or the secret", () => {
