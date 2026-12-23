@@ -45,8 +45,11 @@ function mediaType(req: Request): string {
   return (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
-/** Reads the whole body, failing with `too_large` as soon as it passes `limit` bytes. */
-async function readBody(req: Request, limit: number): Promise<Uint8Array> {
+/**
+ * Reads the whole body, failing with `too_large` as soon as it passes `limit` bytes. A module
+ * route that reads its own body (the gateway's JSON-RPC) uses this with `BODY_LIMITS.json`.
+ */
+export async function readBody(req: Request, limit: number): Promise<Uint8Array> {
   const declared = req.headers.get("content-length");
   if (declared !== null && Number(declared) > limit) {
     throw new PlugboardError("too_large", "Request body too large", { limit });
