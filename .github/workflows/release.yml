@@ -100,10 +100,11 @@ jobs:
           path: package
       # npm exchanges this job's OIDC token for a short-lived publish token, and turns on
       # provenance by itself once the repository is public. --loglevel verbose shows why OIDC
-      # failed, which npm otherwise reports only as "requires you to be logged in".
+      # failed, which npm otherwise reports only as "requires you to be logged in". The ./ keeps
+      # npm from reading `package/…` as a GitHub owner/repo shorthand.
       - name: Publish
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          npx --yes npm@12 publish package/plugboard-*.tgz --access public --loglevel verbose
+          npx --yes npm@12 publish ./package/plugboard-*.tgz --access public --loglevel verbose
           echo "Published plugboard@$VERSION." >> "$GITHUB_STEP_SUMMARY"
