@@ -87,7 +87,10 @@ describe("envelope format (auth.md §3.1)", () => {
     const digest = Buffer.from(await webcrypto.subtle.digest("SHA-256", keyBytes));
     expect(p.kid).toBe(digest.toString("hex").slice(0, 8));
 
-    const key = await webcrypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+    const key = await webcrypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, [
+      "encrypt",
+      "decrypt",
+    ]);
     const sealed = Buffer.concat([
       Buffer.from(p.ciphertext as string, "base64url"),
       Buffer.from(p.tag as string, "base64url"),
@@ -102,6 +105,24 @@ describe("envelope format (auth.md §3.1)", () => {
       sealed,
     );
     expect(Buffer.from(plaintext).toString("utf8")).toBe("interop");
+
+    // And the other way: an envelope built by WebCrypto decrypts with createCrypto.
+    const iv = webcrypto.getRandomValues(new Uint8Array(12));
+    const built = Buffer.from(
+      await webcrypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: Buffer.from(ROW) },
+        key,
+        Buffer.from("from webcrypto"),
+      ),
+    );
+    const theirs = [
+      "pb1",
+      p.kid,
+      Buffer.from(iv).toString("base64url"),
+      built.subarray(0, -16).toString("base64url"),
+      built.subarray(-16).toString("base64url"),
+    ].join(".");
+    expect(createCrypto([NEW]).decrypt(theirs, ROW)).toBe("from webcrypto");
   });
 });
 
@@ -148,16 +169,16 @@ describe("tampering fails", () => {
   });
 
   test.each([
-    ["too few parts", envelope.split(".").slice(0, 4).join(".")],
-    ["too many parts", `${envelope}.x`],
-    ["non-base64url iv", replacePart(envelope, 2, "+/+/+/+/+/+/+/+/")],
-    ["padded tag", replacePart(envelope, 4, `${p.tag}==`)],
-    ["short iv", replacePart(envelope, 2, "AAAA")],
-    ["short tag", replacePart(envelope, 4, "AAAA")],
-    ["kid in uppercase", replacePart(envelope, 1, "ABCDEF12")],
-    ["not an envelope", "hello"],
-  ])("a malformed envelope (%s) fails without decrypting", (_name, bad) => {
-    expect(() => crypto.decrypt(bad, ROW)).toThrow(/plugboard crypto/);
+    ["too few parts", envelope.split(".").slice(0, 4).join("."), /not a pb1 envelope/],
+    ["too many parts", `${envelope}.x`, /not a pb1 envelope/],
+    ["not an envelope", "hello", /not a pb1 envelope/],
+    ["kid in uppercase", replacePart(envelope, 1, "ABCDEF12"), /malformed envelope \(kid\)/],
+    ["non-base64url iv", replacePart(envelope, 2, "+/+/+/+/+/+/+/+/"), /iv is not base64url/],
+    ["padded tag", replacePart(envelope, 4, `${p.tag}==`), /tag is not base64url/],
+    ["short iv", replacePart(envelope, 2, "AAAA"), /iv length/],
+    ["short tag", replacePart(envelope, 4, "AAAA"), /tag length/],
+  ])("a malformed envelope (%s) is rejected before any key is tried", (_name, bad, reason) => {
+    expect(() => crypto.decrypt(bad, ROW)).toThrow(reason);
   });
 });
 
@@ -182,6 +203,21 @@ describe("key rotation", () => {
     expect(() => after.decrypt(oldEnvelope, ROW)).toThrow(
       `unknown key id ${parts(oldEnvelope).kid}`,
     );
+  });
+
+  test("when two secrets' kids collide, each key is tried", () => {
+    // Found by search: both secrets derive kid 25be13a4.
+    const a = "kid-collision-secret-000000007691";
+    const b = "kid-collision-secret-000000013169";
+    const fromA = createCrypto([a]).encrypt("from a", ROW);
+    const fromB = createCrypto([b]).encrypt("from b", ROW);
+    expect(parts(fromA).kid).toBe("25be13a4");
+    expect(parts(fromB).kid).toBe("25be13a4");
+    for (const both of [createCrypto([a, b]), createCrypto([b, a])]) {
+      expect(both.decrypt(fromA, ROW)).toBe("from a");
+      expect(both.decrypt(fromB, ROW)).toBe("from b");
+    }
+    expect(() => createCrypto([b]).decrypt(fromA, ROW)).toThrow(/decryption failed/);
   });
 
   test("a secret listed twice is harmless", () => {
