@@ -38,6 +38,7 @@ Node 22.12+ and pnpm through corepack (`corepack enable`). Keep this list curren
 - `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`
 - `pnpm format`: Biome fixes formatting and import order
 - `pnpm registry:build`: builds the shadcn registry into `registry/public/r`
+- Releasing: run the Release workflow in GitHub Actions (owner only; never `npm publish` locally)
 - `pnpm test:mysql`: Drizzle tests against MySQL, with `PLUGBOARD_TEST_MYSQL_URL` set (CI runs it on a MySQL 8 service)
 
 Added by later issues:
