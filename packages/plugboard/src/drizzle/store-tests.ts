@@ -49,7 +49,7 @@ export function runDrizzleStoreTests(makeStore: () => Promise<Store>): void {
       expect(await store.connections.listByConnector("org_a", connector.id)).toHaveLength(1);
     });
 
-    test("ids, slugs and names compare exactly, not by case", async () => {
+    test("ids, slugs and paths are case-sensitive", async () => {
       const store = await makeStore();
       const connector = await store.connectors.create(connectorRow());
       const lower = await store.connections.upsertPending(

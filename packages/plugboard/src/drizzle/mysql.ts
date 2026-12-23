@@ -4,6 +4,7 @@
 // Timestamps are datetime(3) in UTC (Drizzle writes and reads them as UTC strings), which
 // avoids timestamp's 2038 limit. Identifier columns use utf8mb4_bin: the default collation is
 // case- and accent-insensitive, so host user ids that differ only in case would match each other.
+// utf8mb4_bin still ignores trailing spaces (data-model.md §6).
 
 import {
   boolean,
