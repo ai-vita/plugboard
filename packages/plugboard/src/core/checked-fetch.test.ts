@@ -157,7 +157,7 @@ describe("addresses checked at connect time", () => {
     expect(first).toEqual({ address: "93.184.216.34", family: 4 });
   });
 
-  test("an IP literal never reaches the resolver", async () => {
+  test("a private IP literal is refused without a lookup", async () => {
     const resolve = resolverFor("93.184.216.34");
     const checkedFetch = createCheckedFetchWith(strict, { resolve });
     expect(
@@ -188,7 +188,7 @@ describe("redirect hops without the private-network flag", () => {
   test.each([
     ["a private address", "https://10.0.0.1/mcp"],
     ["loopback", "https://127.0.0.1/"],
-    ["cloud metadata", "http://169.254.169.254/latest/meta-data/"],
+    ["cloud metadata", "https://169.254.169.254/latest/meta-data/"],
     ["IPv6 loopback", "https://[::1]/"],
     ["localhost", "https://localhost:8080/"],
     ["plain http on a public host", "http://mcp.example.com/mcp"],
@@ -252,6 +252,17 @@ describe("redirects, headers, timeouts and limits", () => {
       }
     }
     if (url.pathname === "/hang") return; // never answers
+    if (url.pathname === "/stall") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.write("partial");
+      return; // never ends the body
+    }
+    if (url.pathname === "/slow") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("first ");
+      setTimeout(() => res.end("second"), Number(url.searchParams.get("after")));
+      return;
+    }
     if (url.pathname === "/big") {
       const size = Number(url.searchParams.get("size"));
       const chunked = url.searchParams.has("chunked");
@@ -277,7 +288,7 @@ describe("redirects, headers, timeouts and limits", () => {
   });
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
-  const checkedFetch = createCheckedFetchWith(testing, { timeouts: { discovery: 300 } });
+  const checkedFetch = createCheckedFetchWith(testing, { timeouts: { discovery: 300, mcp: 300 } });
   const last = () => seen[seen.length - 1] as Seen;
 
   test("the private-network flag allows 127.0.0.1", async () => {
@@ -347,6 +358,62 @@ describe("redirects, headers, timeouts and limits", () => {
     expect(last().headers["content-type"]).toBeUndefined();
   });
 
+  test("303 turns PUT into GET, 301 keeps PUT and its body", async () => {
+    await checkedFetch(`${local}/redirect?status=303&redirect=/landed`, {
+      purpose: "mcp",
+      method: "PUT",
+      body: "data",
+    });
+    expect(last()).toMatchObject({ method: "GET", body: "" });
+    await checkedFetch(`${local}/redirect?status=301&redirect=/landed`, {
+      purpose: "mcp",
+      method: "PUT",
+      body: "data",
+    });
+    expect(last()).toMatchObject({ method: "PUT", body: "data" });
+  });
+
+  test.each([301, 303])("HEAD stays HEAD on %i", async (status) => {
+    await checkedFetch(`${local}/redirect?status=${status}&redirect=/landed`, {
+      purpose: "mcp",
+      method: "HEAD",
+    });
+    expect(last()).toMatchObject({ method: "HEAD", url: "/landed" });
+  });
+
+  test("a cross-origin 303 after POST is followed without the body", async () => {
+    const target = encodeURIComponent(`${loopback}/landed`);
+    await checkedFetch(`${local}/redirect?status=303&redirect=${target}`, {
+      purpose: "discovery",
+      method: "POST",
+      body: "client_secret=s3",
+    });
+    expect(last()).toMatchObject({ method: "GET", url: "/landed", body: "" });
+  });
+
+  test.each([307, 308])("a cross-origin %i refuses to resend the body", async (status) => {
+    const before = seen.length;
+    const target = encodeURIComponent(`${loopback}/landed`);
+    const request = checkedFetch(`${local}/redirect?status=${status}&redirect=${target}`, {
+      purpose: "discovery",
+      method: "POST",
+      body: "grant_type=refresh_token&refresh_token=secret",
+    });
+    expect(await codeOf(request)).toBe("upstream_error");
+    expect(seen.length).toBe(before + 1);
+  });
+
+  test("headers stay dropped when a redirect comes back to the first origin", async () => {
+    const back = encodeURIComponent(`${local}/landed`);
+    const target = encodeURIComponent(`${loopback}/redirect?redirect=${back}`);
+    await checkedFetch(`${local}/redirect?redirect=${target}`, {
+      purpose: "mcp",
+      headers: { authorization: "Bearer secret" },
+    });
+    expect(last().url).toBe("/landed");
+    expect(last().headers.authorization).toBeUndefined();
+  });
+
   test.each([307, 308])("%i keeps the method and body", async (status) => {
     const response = await checkedFetch(`${local}/redirect?status=${status}&redirect=/landed`, {
       purpose: "discovery",
@@ -375,6 +442,19 @@ describe("redirects, headers, timeouts and limits", () => {
     expect(await codeOf(request)).toBe("upstream_error");
   });
 
+  test("a 307 cannot resend an async iterable body", async () => {
+    async function* chunks() {
+      yield new TextEncoder().encode("payload");
+    }
+    const request = checkedFetch(`${local}/redirect?status=307&redirect=/landed`, {
+      purpose: "mcp",
+      method: "POST",
+      body: chunks(),
+      duplex: "half",
+    } as unknown as RequestInit & { purpose: "mcp" });
+    expect(await codeOf(request)).toBe("upstream_error");
+  });
+
   test(`follows ${MAX_REDIRECTS} redirects and refuses one more`, async () => {
     const ok = await checkedFetch(`${local}/loop?left=${MAX_REDIRECTS}`, { purpose: "mcp" });
     expect(await ok.text()).toBe("ok GET /loop");
@@ -389,6 +469,27 @@ describe("redirects, headers, timeouts and limits", () => {
     const error = await errorOf(checkedFetch(`${local}/hang`, { purpose: "discovery" }));
     expect(error.code).toBe("upstream_error");
     expect(error.message).toMatch(/within 0.3 s/);
+  });
+
+  test("the total timeout covers reading the body", async () => {
+    const response = await checkedFetch(`${local}/stall`, { purpose: "discovery" });
+    await expect(response.text()).rejects.toMatchObject({ code: "upstream_error" });
+  });
+
+  test("an mcp request still has to answer within its timeout", async () => {
+    expect(await codeOf(checkedFetch(`${local}/hang`, { purpose: "mcp" }))).toBe("upstream_error");
+  });
+
+  test("an mcp body is a stream that outlives the timeout", async () => {
+    const response = await checkedFetch(`${local}/slow?after=600`, { purpose: "mcp" });
+    expect(await response.text()).toBe("first second");
+  });
+
+  test("an unknown purpose is a programming error", async () => {
+    const request = checkedFetch(`${local}/hello`, {
+      purpose: "other",
+    } as unknown as RequestInit & { purpose: "mcp" });
+    await expect(request).rejects.toThrow(TypeError);
   });
 
   test("the caller's own abort stays an abort", async () => {

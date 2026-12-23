@@ -19,13 +19,19 @@ export const MAX_REDIRECTS = 5;
 /** Time to open a TCP and TLS connection (security.md §1). */
 export const CONNECT_TIMEOUT_MS = 10_000;
 
-/** Total time for one call, every redirect hop and the body included (security.md §1). */
+/**
+ * Total time for one call, every redirect hop included (security.md §1). It covers reading the
+ * body too, except for `mcp`, whose body is a stream: there it ends when the headers arrive.
+ */
 export const TOTAL_TIMEOUT_MS: Record<FetchPurpose, number> = {
   mcp: 60_000,
   discovery: 15_000,
   metadata: 15_000,
   download: 60_000,
 };
+
+/** Purposes whose response body is a long-lived stream, outside the total timeout. */
+const STREAMED: ReadonlySet<FetchPurpose> = new Set(["mcp"]);
 
 /**
  * Largest response body for purposes whose bodies are read into memory (security.md §1). `mcp`
@@ -91,6 +97,10 @@ export function createCheckedFetchWith(
       signal,
       ...rest
     } = init;
+    const timeoutMs = timeouts[purpose];
+    if (timeoutMs === undefined) {
+      throw new TypeError(`unknown checked fetch purpose: ${String(purpose)}`);
+    }
     // The caller cannot pick another dispatcher or let fetch follow redirects unchecked.
     const passThrough: RequestInit & { dispatcher?: unknown } = { ...rest };
     delete passThrough.redirect;
@@ -101,54 +111,83 @@ export function createCheckedFetchWith(
     let headers = new Headers(initHeaders);
     let body = initBody ?? null;
 
-    const timeoutMs = timeouts[purpose];
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const timer = new AbortController();
+    const handle = setTimeout(
+      () => timer.abort(new DOMException("checked fetch timed out", "TimeoutError")),
+      timeoutMs,
+    );
+    const stopTimer = () => clearTimeout(handle);
+    const timedOut = () =>
+      new PlugboardError("upstream_error", `no response within ${timeoutMs / 1000} s`, {
+        message: `${redact(url.href)} did not answer within ${timeoutMs / 1000} s`,
+      });
+    const combined = signal ? AbortSignal.any([signal, timer.signal]) : timer.signal;
 
-    for (let hop = 0; ; hop++) {
-      let response: Response;
-      try {
-        response = await fetch(url, {
-          ...passThrough,
-          method,
-          headers,
-          body,
-          redirect: "manual",
-          signal: combined,
-          dispatcher,
-        } as RequestInit);
-      } catch (error) {
-        throw translateError(error, url, timeout, timeoutMs);
-      }
+    try {
+      for (let hop = 0; ; hop++) {
+        let response: Response;
+        try {
+          response = await fetch(url, {
+            ...passThrough,
+            method,
+            headers,
+            body,
+            redirect: "manual",
+            signal: combined,
+            dispatcher,
+          } as RequestInit);
+        } catch (error) {
+          throw translateError(error, url, timer.signal.aborted ? timedOut : undefined);
+        }
 
-      const location = response.headers.get("location");
-      if (!REDIRECT_STATUSES.has(response.status) || location === null) {
-        return limitBody(response, RESPONSE_LIMIT_BYTES[purpose]);
-      }
-      await response.body?.cancel();
-
-      if (hop === MAX_REDIRECTS) {
-        throw new PlugboardError("upstream_error", `more than ${MAX_REDIRECTS} redirects`, {
-          status: response.status,
-          message: `more than ${MAX_REDIRECTS} redirects from ${redact(url.href)}`,
-        });
-      }
-
-      const next = nextHop(location, url, options);
-      if (response.status === 307 || response.status === 308) {
-        if (body instanceof ReadableStream) {
-          throw new PlugboardError("upstream_error", "cannot resend a streamed body", {
-            status: response.status,
-            message: `${response.status} redirect needs the request body again, which was a stream`,
+        const location = response.headers.get("location");
+        if (!REDIRECT_STATUSES.has(response.status) || location === null) {
+          if (STREAMED.has(purpose)) {
+            stopTimer();
+            return response;
+          }
+          return wrapBody(response, {
+            limit: RESPONSE_LIMIT_BYTES[purpose],
+            settle: stopTimer,
+            failure: (error) => (timer.signal.aborted ? timedOut() : error),
           });
         }
-      } else if (method !== "HEAD") {
-        method = "GET";
-        body = null;
-        for (const name of BODY_HEADERS) headers.delete(name);
+        await response.body?.cancel();
+
+        if (hop === MAX_REDIRECTS) {
+          throw new PlugboardError("upstream_error", `more than ${MAX_REDIRECTS} redirects`, {
+            status: response.status,
+            message: `more than ${MAX_REDIRECTS} redirects from ${redact(url.href)}`,
+          });
+        }
+
+        const next = nextHop(location, url, options);
+        const nextMethod = redirectMethod(response.status, method);
+        if (nextMethod !== method) {
+          method = nextMethod;
+          body = null;
+          for (const name of BODY_HEADERS) headers.delete(name);
+        } else if (body !== null) {
+          if (!isReplayable(body)) {
+            throw new PlugboardError("upstream_error", "cannot resend a streamed body", {
+              status: response.status,
+              message: `a ${response.status} redirect needs the request body again, which was a stream`,
+            });
+          }
+          // The body can hold credentials (a token request's client_secret, a refresh token).
+          if (next.origin !== url.origin) {
+            throw new PlugboardError("upstream_error", "redirect would send the body elsewhere", {
+              status: response.status,
+              message: `a ${response.status} redirect from ${redact(url.href)} would resend the request body to ${redact(next.href)}`,
+            });
+          }
+        }
+        if (next.origin !== url.origin) headers = crossOriginHeaders(headers);
+        url = next;
       }
-      if (next.origin !== url.origin) headers = crossOriginHeaders(headers);
-      url = next;
+    } catch (error) {
+      stopTimer();
+      throw error;
     }
   };
 }
@@ -202,6 +241,9 @@ export function redact(url: string): string {
 
 function createAgent(options: CheckedFetchOptions, resolve?: AddressLookup): Agent {
   return new Agent({
+    // The total timeout bounds every purpose but `mcp`, whose quiet SSE streams must not be cut;
+    // the MCP SDK times out its own requests.
+    bodyTimeout: 0,
     connect: options.allowPrivateNetwork
       ? { timeout: CONNECT_TIMEOUT_MS }
       : // One resolution per connection, checked and then used to connect (DNS rebinding).
@@ -239,8 +281,7 @@ function crossOriginHeaders(headers: Headers): Headers {
 function translateError(
   error: unknown,
   url: URL,
-  timeout: AbortSignal,
-  timeoutMs: number,
+  timedOut: (() => PlugboardError) | undefined,
 ): unknown {
   for (let cause: unknown = error; cause instanceof Error; cause = cause.cause) {
     if (cause.name === "DestinationRefused") {
@@ -253,17 +294,43 @@ function translateError(
       );
     }
   }
-  if (timeout.aborted) {
-    return new PlugboardError("upstream_error", `no response within ${timeoutMs / 1000} s`, {
-      message: `${redact(url.href)} did not answer within ${timeoutMs / 1000} s`,
-    });
-  }
-  return error;
+  return timedOut ? timedOut() : error;
 }
 
-/** Caps the body at `limit` bytes; a larger body fails with `upstream_error` when read. */
-function limitBody(response: Response, limit: number | undefined): Response {
-  if (limit === undefined || response.body === null) return response;
+/** 301 and 302 turn POST into GET, 303 turns everything but HEAD into GET (Fetch §4.4). */
+function redirectMethod(status: number, method: string): string {
+  if (status === 303 && method !== "HEAD") return "GET";
+  if ((status === 301 || status === 302) && method === "POST") return "GET";
+  return method;
+}
+
+/** Bodies fetch can send a second time; a stream or async iterable is used up by the first send. */
+function isReplayable(body: BodyInit): boolean {
+  return (
+    typeof body === "string" ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body) ||
+    body instanceof Blob ||
+    body instanceof URLSearchParams ||
+    body instanceof FormData
+  );
+}
+
+/**
+ * Rebuilds the response around a body that stops at `limit` bytes (`upstream_error`), reports a
+ * failure through `failure` (so the total timeout reads as `upstream_error`), and calls `settle`
+ * once the body is done, failed or cancelled.
+ */
+function wrapBody(
+  response: Response,
+  hooks: { limit: number | undefined; settle: () => void; failure: (error: unknown) => unknown },
+): Response {
+  const { limit, settle, failure } = hooks;
+  const source = response.body;
+  if (source === null) {
+    settle();
+    return response;
+  }
   const tooLarge = () =>
     new PlugboardError("upstream_error", "response body too large", {
       status: response.status,
@@ -271,27 +338,50 @@ function limitBody(response: Response, limit: number | undefined): Response {
     });
 
   const declared = Number(response.headers.get("content-length") ?? Number.NaN);
-  if (Number.isFinite(declared) && declared > limit) {
-    void response.body.cancel();
+  if (limit !== undefined && Number.isFinite(declared) && declared > limit) {
+    settle();
+    void source.cancel();
     throw tooLarge();
   }
 
+  const reader = source.getReader();
   let seen = 0;
-  const limited = response.body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        seen += chunk.byteLength;
-        if (seen > limit) controller.error(tooLarge());
-        else controller.enqueue(chunk);
-      },
-    }),
-  );
-  const capped = new Response(limited, {
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        settle();
+        controller.error(failure(error));
+        return;
+      }
+      if (chunk.done) {
+        settle();
+        controller.close();
+        return;
+      }
+      seen += chunk.value.byteLength;
+      if (limit !== undefined && seen > limit) {
+        settle();
+        void reader.cancel();
+        controller.error(tooLarge());
+        return;
+      }
+      controller.enqueue(chunk.value);
+    },
+    cancel(reason) {
+      settle();
+      return reader.cancel(reason);
+    },
+  });
+  const wrapped = new Response(body, {
     status: response.status,
     statusText: response.statusText,
     headers: response.headers,
   });
-  // A constructed Response has no URL; callers (the MCP SDK among them) may read it.
-  Object.defineProperty(capped, "url", { value: response.url });
-  return capped;
+  // A constructed Response has no URL; callers (the MCP SDK among them) may read it. Its `type`
+  // reads "default" and `redirected` false, which no caller relies on.
+  Object.defineProperty(wrapped, "url", { value: response.url });
+  return wrapped;
 }
