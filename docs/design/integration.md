@@ -120,6 +120,16 @@ Every operation names an action. The default rules:
 
 v1 ships Drizzle in two dialects: Postgres (most new projects) and MySQL/TiDB (Vita). Tables are fixed ([data-model.md](data-model.md)) and exported so the host adds them to its own drizzle-kit migrations. A CLI that generates tables, other ORMs and SQLite come later ([later.md](later.md) §1).
 
+`plugboard/drizzle` exports the tables as `pgConnector`, `pgConnection`, `pgSkill`, `pgSkillFile` and `pgAccessToken`, and the same five with a `mysql` prefix. drizzle-kit reads only the top-level exports of the files its `schema` setting lists, so the host re-exports its dialect's five from one of those files and generates a migration as usual:
+
+```ts
+// src/db/schema/plugboard.ts, covered by `schema` in drizzle.config.ts
+export { pgAccessToken, pgConnection, pgConnector, pgSkill, pgSkillFile } from "plugboard/drizzle";
+// MySQL or TiDB: mysqlAccessToken, mysqlConnection, mysqlConnector, mysqlSkill, mysqlSkillFile
+```
+
+Then `drizzleStore(db, { dialect: "pg" })` (or `"mysql"`) is the `store`, with the host's own Drizzle database; it throws a `TypeError` when the database is of the other dialect. The store queries the tables directly, so they need not be in the schema the host passes to `drizzle()`.
+
 ## 7. Purge
 
 Plugboard's tables have no foreign keys to host tables, so the host must call purge when it deletes data. Purge deletes rows and stored files only; it does not call upstream revocation endpoints.
