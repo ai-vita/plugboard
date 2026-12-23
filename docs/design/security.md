@@ -9,8 +9,9 @@ Every request to a URL from a catalog entry, registry result, admin input, OAuth
 - Only `https:`; `http:` only when `dangerouslyAllowPrivateNetwork` is on.
 - Hostnames are resolved once with `safe-dns`; loopback, private, link-local, unique-local, CGNAT, multicast and cloud-metadata addresses are refused with `blocked_url`.
 - The connection uses the checked IP through undici's `connect.lookup`, so DNS rebinding cannot swap the address.
-- Redirects are followed manually, at most 5, and every hop is checked again. 307 and 308 keep the method and body; 301, 302 and 303 become `GET` without a body.
-- **Credentials stay on their origin.** A connection's API-key headers are added only to requests whose origin equals the connector URL's origin. On a redirect to another origin, `Authorization` and every connector header are dropped.
+- Redirects are followed manually, at most 5, and every hop is checked again; the caller's `redirect` option is ignored. 307 and 308 keep the method and body (a streamed body cannot be resent, so that redirect fails with `upstream_error`); 301, 302 and 303 become `GET` without a body or body headers, except that `HEAD` stays `HEAD`. More than 5 redirects fail with `upstream_error`.
+- **Credentials stay on their origin.** A connection's API-key headers are added only to requests whose origin equals the connector URL's origin. On a redirect to another origin, only `Accept`, `Accept-Language`, `Content-Language`, `Content-Type`, `MCP-Protocol-Version` and `User-Agent` are kept, so `Authorization`, cookies, `Mcp-Session-Id` and every connector header are dropped.
+- Errors: a refused URL or address is `blocked_url` with the URL redacted; a call that runs past its total timeout or a body over its limit is `upstream_error`. A caller's own `signal` still aborts with `AbortError`.
 - Every call names its `purpose`, which picks the total timeout and the response limit:
 
   | Purpose | For | Total timeout | Response limit |
