@@ -129,6 +129,7 @@ All errors are `PlugboardError` instances with a stable `code`. The HTTP handler
 | `unauthorized` | 401 | no context, or bad gateway token | – |
 | `forbidden` | 403 | action not allowed | `{ action }` |
 | `not_found` | 404 | resource missing or not visible to the caller | – |
+| `method_not_allowed` | 405 | the path exists but not for this method; the response has an `Allow` header | `{ allow }` |
 | `validation` | 400 | invalid input (zod issues) | `{ issues }` |
 | `conflict` | 409 | unique key taken (connector slug, skill name), or a concurrent update lost | `{ field? }` |
 | `blocked_url` | 400 | SSRF policy rejected a URL ([security.md](security.md) §1) | `{ url }` (secrets redacted) |
@@ -138,6 +139,8 @@ All errors are `PlugboardError` instances with a stable `code`. The HTTP handler
 | `auth_required` | 401 | a runtime call needs a connection the user has not made, or one that needs re-authorization | `AuthRequiredDetails` |
 | `upstream_error` | 502 | the MCP server or its authorization server failed | `{ status?, message }` |
 | `too_large` | 413 | request body, skill or file size limit ([skills.md](skills.md) §6) | `{ limit }` |
+
+Any other exception (a bug, or a stub that is not implemented yet) propagates out of `caps.handler`, so the host framework logs it and answers 500.
 
 The OAuth callback never answers with JSON: it redirects with `plugboard=error&code=<code>` ([auth.md](auth.md) §1.1). Its codes are `state_mismatch`, `context_mismatch`, `issuer_mismatch`, `forbidden`, `access_denied` (or any other `error` value the authorization server sends), and `upstream_error`; the type `OAuthCallbackErrorCode` names them.
 
@@ -236,20 +239,22 @@ The handler composes route modules so that parallel work never edits one router 
 
 ```ts
 interface Module {
-  routes: Route[];
-  api?: { [N in Exclude<keyof Api, "purge">]?: Partial<Api[N]> }; // merged into caps.api by namespace; a duplicate key throws
+  routes: Route[];                    // only routes that need more than the generated wrapper (below)
+  api?(deps: ModuleDeps): { [N in Exclude<keyof Api, "purge">]?: Partial<Api[N]> }; // called once by plugboard(); merged into caps.api by namespace; a duplicate key throws
 }
 interface Route {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;                       // relative to basePath, with :params and a trailing *wildcard
   auth: "context" | "public" | "token";  // token = gateway personal access token (gateway.md §2)
-  handle(input: { req: Request; params: Record<string, string>; ctx: Context | null; deps: ModuleDeps }): Promise<Response>;
+  handle(input: { req: Request; params: Record<string, string>; ctx: Context | null; deps: ModuleDeps; input: unknown }): Promise<Response>;
 }
 ```
 
-`ModuleDeps` gives a module the resolved config (with `skillFiles` always resolved), store, crypto, checked fetch, catalog, runtime and the `authorize` helper. Routes with `auth: "token"` receive `ctx: null` and call `resolveGatewayContext(req)` ([gateway.md](gateway.md) §2). The full route list is in [http-api.md](http-api.md) §1; the contracts issue writes it as a typed table (method, path, auth, action, `caps.api` name, owning module, request and response zod schemas) in `src/core/routes.ts`, with the schemas in `src/core/schemas.ts`, that modules implement. A test reads http-api.md and fails when the table and the design differ, and typecheck fails when the table's `api` names and `Api` differ.
+`plugboard()` checks the modules when it starts and throws when a module defines a route that is not in the route table, or not its module's, or with another `auth`, or an api function that http-api.md §2 does not give to that module. `caps.api` always has every function: one that no module provides yet throws "not implemented".
 
-Responsibilities, so they are done once: the handler (#2) matches the route, resolves the context, and parses params, query and body with the table's schemas into the `caps.api` input (a failure is `validation`). The `caps.api` function authorizes with `deps.authorize`, because host server code calls it without the handler; it resolves `connection.*.manage` and `skill.*.manage` from the scope of the input or of the loaded target. `Api` (`src/core/api.ts`) types `caps.api`; `ModuleDeps`, `Route` and `Module` are in `src/core/module.ts`; `PlugboardConfig`, `ResolvedConfig` and `Caps` in `src/core/config.ts`.
+`ModuleDeps` gives a module the resolved config (with `skillFiles` always resolved), store, crypto, checked fetch, catalog, runtime and the `authorize` helper. Crypto, checked fetch, catalog and runtime are built on first use, so a module pays only for what it uses. Routes with `auth: "token"` receive `ctx: null` and call `resolveGatewayContext(req)` ([gateway.md](gateway.md) §2). The full route list is in [http-api.md](http-api.md) §1; the contracts issue writes it as a typed table (method, path, auth, action, `caps.api` name, owning module, request and response zod schemas) in `src/core/routes.ts`, with the schemas in `src/core/schemas.ts`, that modules implement. A test reads http-api.md and fails when the table and the design differ, and typecheck fails when the table's `api` names and `Api` differ.
+
+Responsibilities, so they are done once: the handler (#2, `src/core/handler.ts`) matches the route, checks CSRF, content type and body size ([security.md](security.md) §3), resolves the context, and parses params, query and body with the table's schemas into the `caps.api` input (a failure is `validation`, with each issue's path starting `params`, `query` or `body`). The input is the query's fields, then the body's, then the path params, so a body can never override a path parameter; a route's `bodyKey` puts the whole body under one key instead (`setPolicy`'s `policy`), and a `bytes` body is always `content`. For a table route with a `caps.api` name and no module route, the handler calls that function with the context and input and serializes the result by the table's `response`: `json` is parsed with its schema first, so a key a view does not declare is never sent; `empty` is 204; `bytes` is a file served as [security.md](security.md) §3 says, and `null` is `not_found`. A module defines a `Route` only to replace that wrapper (it receives the same parsed `input`) or for a route without a `caps.api` function (the OAuth callback, the CIMD document, the gateway); for those the handler parses only what the table declares and leaves the body unread. Such a route that reads a body itself (the gateway's JSON-RPC) reads it with `readBody(req, BODY_LIMITS.json)` from `src/core/handler.ts`, so the caps of [security.md](security.md) §3 hold there too. The `caps.api` function authorizes with `deps.authorize`, because host server code calls it without the handler; it resolves `connection.*.manage` and `skill.*.manage` from the scope of the input or of the loaded target. `Api` (`src/core/api.ts`) types `caps.api`; `ModuleDeps`, `Route` and `Module` are in `src/core/module.ts`; `PlugboardConfig`, `ResolvedConfig` and `Caps` in `src/core/config.ts`.
 
 To keep parallel issues out of each other's files, the contracts issue creates every file that several issues would otherwise create or edit, with final signatures and bodies that throw "not implemented" unless noted. Each stub has a placeholder test next to it (`<name>.stub.test.ts`) that its owner deletes. The core wires all of them into `ModuleDeps` and `caps`; later issues replace only the bodies of the files they own.
 
