@@ -26,7 +26,7 @@ Unknown fields fail validation. `name` and `description` are copied to `pb_skill
 
 - **GitHub:** input `{ repo: "owner/name", path?, ref? }`, where owner and name match `^[A-Za-z0-9_.-]{1,100}$`, or `{ url }` with `https://github.com/<owner>/<name>[/tree/<ref>[/<path>]]`. In the URL form the ref is the first segment after `tree/`, so refs that contain `/` need the `repo`/`ref`/`path` form.
   1. Resolve `ref` (default: the default branch) to a commit with one request: `GET ${github.apiUrl}/repos/<owner>/<name>/commits/<ref>` with `Accept: application/vnd.github.sha`, adding `config.github.token` when set.
-  2. Download one tarball: `${github.codeloadUrl}/<owner>/<name>/tar.gz/<commit>`. Do not call the contents API per file: anonymous calls are limited to 60 per hour per server.
+  2. Download one tarball: `${github.codeloadUrl}/<owner>/<name>/tar.gz/<commit>`, through the checked fetch with purpose `download` ([security.md](security.md) §1). Do not call the contents API per file: anonymous calls are limited to 60 per hour per server.
   3. Stream-extract with the limits of §6, strip the top-level directory, keep only entries under `path`, and require `SKILL.md` at the root of `path`.
   4. Store `source = { type: "github", repo, path, ref, commit }`.
 - **Search:** skills.sh is used for search only (`GET /skills/search?q=`); a result is installed through GitHub. The implementer must confirm skills.sh's public search endpoint and its response shape first; if there is none, drop search and say so in the PR.

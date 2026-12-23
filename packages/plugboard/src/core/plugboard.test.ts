@@ -773,9 +773,10 @@ describe("plugboard()", () => {
     const envelope = deps?.crypto.encrypt("plain", "connection:cnx_1") ?? "";
     expect(envelope).toMatch(/^pb1\./);
     expect(deps?.crypto.decrypt(envelope, "connection:cnx_1")).toBe("plain");
-    await expect(deps?.fetch("https://example.com", { purpose: "mcp" })).rejects.toThrow(
-      /createCheckedFetch/,
-    );
+    // The checked fetch is wired in: a URL its policy refuses fails before any request.
+    await expect(deps?.fetch("ftp://example.com", { purpose: "mcp" })).rejects.toMatchObject({
+      code: "blocked_url",
+    });
     expect(() => deps?.catalog).toThrow(/loadCatalog/);
     await expect(deps?.runtime.connect({} as never)).rejects.toThrow(/createRuntime/);
   });

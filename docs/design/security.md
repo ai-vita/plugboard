@@ -9,10 +9,19 @@ Every request to a URL from a catalog entry, registry result, admin input, OAuth
 - Only `https:`; `http:` only when `dangerouslyAllowPrivateNetwork` is on.
 - Hostnames are resolved once with `safe-dns`; loopback, private, link-local, unique-local, CGNAT, multicast and cloud-metadata addresses are refused with `blocked_url`.
 - The connection uses the checked IP through undici's `connect.lookup`, so DNS rebinding cannot swap the address.
-- Redirects are followed manually, at most 5, and every hop is checked again. 307 and 308 keep the method and body; 301, 302 and 303 become `GET` without a body.
-- **Credentials stay on their origin.** A connection's API-key headers are added only to requests whose origin equals the connector URL's origin. On a redirect to another origin, `Authorization` and every connector header are dropped.
-- Timeouts: 10 s to connect, 60 s total for MCP requests, 15 s for discovery and token requests.
-- Response bodies read into memory are capped (1 MB for metadata and registry responses).
+- Redirects are followed manually, at most 5, and every hop is checked again; the caller's `redirect` option is ignored. Methods follow the Fetch standard: 301 and 302 turn `POST` into `GET`, 303 turns every method but `HEAD` into `GET`, and a method that changes loses its body and body headers. A redirect that keeps a body (307, 308, or 301/302 for other methods) resends it only to the same origin and only when it can be sent twice (not a stream or async iterable); otherwise it fails with `upstream_error`, because a body can hold credentials. More than 5 redirects fail with `upstream_error`.
+- **Credentials stay on their origin.** A connection's API-key headers are added only to requests whose origin equals the connector URL's origin. On a redirect to another origin, only `Accept`, `Accept-Language`, `Content-Language`, `Content-Type`, `MCP-Protocol-Version` and `User-Agent` are kept, so `Authorization`, cookies, `Mcp-Session-Id` and every connector header are dropped.
+- Errors: a refused URL or address is `blocked_url` with the URL redacted; a call that runs past its total timeout or a body over its limit is `upstream_error`. A caller's own `signal` still aborts with `AbortError`.
+- Every call names its `purpose`, which picks the total timeout and the response limit:
+
+  | Purpose | For | Total timeout | Response limit |
+  |---|---|---|---|
+  | `mcp` | MCP requests to a connector | 60 s until the response headers; the body is a stream without a time limit (the MCP SDK times out its requests) | none (streams) |
+  | `discovery` | OAuth discovery, registration and token requests | 15 s | 1 MB |
+  | `metadata` | catalog, registry and GitHub API responses read into memory | 15 s | 1 MB |
+  | `download` | archives the caller streams and limits while reading, such as skill tarballs ([skills.md](skills.md) §6) | 60 s | none (the reader's limits) |
+
+  Connecting (TCP and TLS) has 10 s. The total timeout covers every redirect hop and, except for `mcp`, reading the body.
 
 ## 2. Vendored code
 
