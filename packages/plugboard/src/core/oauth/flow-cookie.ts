@@ -31,6 +31,7 @@ const flowSchema = z.object({
     issuer: z.string(),
     client_id: z.string(),
     client_secret: z.string().optional(),
+    token_endpoint_auth_method: z.string().optional(),
   }),
   connectorId: z.string(),
   connectionId: z.string(),

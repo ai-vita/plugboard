@@ -2,8 +2,9 @@
 // types of integration.md, skills.md §4 and runtime.md that several modules use.
 // Changing one needs the same change in contracts.md (AGENTS.md).
 
-import type { Client, OAuthClientProvider, StoredOAuthTokens } from "@modelcontextprotocol/client";
+import type { Client, StoredOAuthTokens } from "@modelcontextprotocol/client";
 import type { AuthRequiredDetails } from "./errors.ts";
+import type { RuntimeAuthProvider } from "./oauth/runtime-provider.ts";
 
 // ---------------------------------------------------------------------------
 // Domain types (contracts.md §1)
@@ -106,6 +107,8 @@ export interface ConnectionSecrets {
     client_id: string;
     /** DCR or pre-registered confidential client. */
     client_secret?: string;
+    /** A DCR client's registered method, so a refresh authenticates the way it was registered. */
+    token_endpoint_auth_method?: string;
   };
   /** Rendered header values (auth.md §2). */
   headers?: Record<string, string>;
@@ -300,8 +303,8 @@ export interface RuntimeConnection {
     url: string;
     /** Checked fetch; adds API-key headers when auth_type = headers. */
     fetch: typeof fetch;
-    /** Runtime-mode provider (auth.md §1.4) when auth_type = oauth. */
-    authProvider?: OAuthClientProvider;
+    /** Runtime-mode auth provider (auth.md §1.4) when auth_type = oauth. */
+    authProvider?: RuntimeAuthProvider;
   };
   cachedTools: ToolDef[];
   /** resolveTier with this connector's policy. */
