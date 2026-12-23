@@ -10,3 +10,4 @@ coverage/
 registry/public/r/
 test-results/
 playwright-report/
+next-env.d.ts
