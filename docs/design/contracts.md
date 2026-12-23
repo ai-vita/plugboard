@@ -257,7 +257,7 @@ To keep parallel issues out of each other's files, the contracts issue creates e
 |---|---|---|
 | `src/core/modules/<name>.ts` for `catalog`, `registry`, `connectors`, `connections`, `oauth`, `policy`, `skills`, `skill-sources`, `tokens`, `gateway` | `{ routes: [] }` | the feature's issue |
 | `src/core/crypto.ts` | `createCrypto(secrets: string[]): Cipher`, where `Cipher` is `{ encrypt(plaintext, aad), decrypt(envelope, aad) }` | encryption issue |
-| `src/core/checked-fetch.ts` | `createCheckedFetch({ allowPrivateNetwork }): (input, init & { purpose: "mcp" \| "discovery" \| "metadata" }) => Promise<Response>`, `assertAllowedUrl(url, { allowPrivateNetwork }): URL`, `validateReturnTo(path)`, `redact(url)` | checked-fetch issue |
+| `src/core/checked-fetch.ts` | `createCheckedFetch({ allowPrivateNetwork }): (input, init & { purpose: "mcp" \| "discovery" \| "metadata" \| "download" }) => Promise<Response>`, `assertAllowedUrl(url, { allowPrivateNetwork }): URL`, `validateReturnTo(path)`, `redact(url)` | checked-fetch issue |
 | `src/core/catalog.ts` | `loadCatalog(config): CatalogEntry[]` | catalog issue |
 | `src/core/tool-cache.ts` | `updateToolCache(store, orgId, connectorId, tools)` | OAuth connect issue |
 | `src/core/runtime.ts` | `createRuntime(deps: Omit<ModuleDeps, "runtime">)` returning `caps.runtime` and `caps.connect` | runtime issue |

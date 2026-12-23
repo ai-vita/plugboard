@@ -11,8 +11,16 @@ Every request to a URL from a catalog entry, registry result, admin input, OAuth
 - The connection uses the checked IP through undici's `connect.lookup`, so DNS rebinding cannot swap the address.
 - Redirects are followed manually, at most 5, and every hop is checked again. 307 and 308 keep the method and body; 301, 302 and 303 become `GET` without a body.
 - **Credentials stay on their origin.** A connection's API-key headers are added only to requests whose origin equals the connector URL's origin. On a redirect to another origin, `Authorization` and every connector header are dropped.
-- Timeouts: 10 s to connect, 60 s total for MCP requests, 15 s for discovery and token requests.
-- Response bodies read into memory are capped (1 MB for metadata and registry responses).
+- Every call names its `purpose`, which picks the total timeout and the response limit:
+
+  | Purpose | For | Total timeout | Response limit |
+  |---|---|---|---|
+  | `mcp` | MCP requests to a connector | 60 s | none (streams) |
+  | `discovery` | OAuth discovery, registration and token requests | 15 s | 1 MB |
+  | `metadata` | catalog, registry and GitHub API responses read into memory | 15 s | 1 MB |
+  | `download` | archives the caller streams and limits while reading, such as skill tarballs ([skills.md](skills.md) §6) | 60 s | none (the reader's limits) |
+
+  Connecting (TCP and TLS) has 10 s. The total timeout covers every redirect hop and reading the body.
 
 ## 2. Vendored code
 
