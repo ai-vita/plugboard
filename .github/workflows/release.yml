@@ -1,0 +1,69 @@
+name: Release
+
+# Publishes packages/plugboard to npm at the version in its package.json.
+# Run it by hand from the Actions tab. It needs the NPM_TOKEN repository
+# secret (an npm granular access token with read and write access).
+# Versioning and changelogs come later with the release issue (#27).
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Pack and check without publishing
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish plugboard to npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+      - name: Skip a version that is already on npm
+        id: version
+        working-directory: packages/plugboard
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if npm view "plugboard@$version" version >/dev/null 2>&1; then
+            echo "plugboard@$version is already on npm; nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish
+        if: steps.version.outputs.exists == 'false'
+        working-directory: packages/plugboard
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # npm only accepts provenance from public repositories.
+          PROVENANCE: ${{ github.event.repository.visibility == 'public' && '--provenance' || '' }}
+          DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: |
+          pnpm publish --access public --no-git-checks $PROVENANCE $DRY_RUN
+          if [ "${{ inputs.dry-run }}" != "true" ]; then
+            echo "Published plugboard@${{ steps.version.outputs.version }}." >> "$GITHUB_STEP_SUMMARY"
+          fi
