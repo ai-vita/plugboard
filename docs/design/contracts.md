@@ -60,6 +60,7 @@ interface ConnectionSecrets {
     issuer: string;
     client_id: string;
     client_secret?: string;           // DCR or pre-registered confidential client
+    token_endpoint_auth_method?: string; // what a DCR registration returned, so refresh authenticates the same way
   };
   headers?: Record<string, string>;   // rendered header values (auth.md §2)
 }

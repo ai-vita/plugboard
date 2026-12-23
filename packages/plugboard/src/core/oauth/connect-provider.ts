@@ -80,6 +80,9 @@ export class ConnectModeProvider implements OAuthClientProvider {
     return {
       client_id: this.client.client_id,
       ...(this.client.client_secret !== undefined && { client_secret: this.client.client_secret }),
+      ...(this.client.token_endpoint_auth_method !== undefined && {
+        token_endpoint_auth_method: this.client.token_endpoint_auth_method,
+      }),
       issuer: this.client.issuer,
     };
   }
@@ -95,6 +98,11 @@ export class ConnectModeProvider implements OAuthClientProvider {
       issuer,
       client_id: info.client_id,
       ...(info.client_secret !== undefined && { client_secret: info.client_secret }),
+      ...(this.kind === "dcr" &&
+        "token_endpoint_auth_method" in info &&
+        info.token_endpoint_auth_method !== undefined && {
+          token_endpoint_auth_method: info.token_endpoint_auth_method,
+        }),
     };
   }
 

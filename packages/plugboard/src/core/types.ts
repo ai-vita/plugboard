@@ -106,6 +106,8 @@ export interface ConnectionSecrets {
     client_id: string;
     /** DCR or pre-registered confidential client. */
     client_secret?: string;
+    /** A DCR client's registered method, so a refresh authenticates the way it was registered. */
+    token_endpoint_auth_method?: string;
   };
   /** Rendered header values (auth.md §2). */
   headers?: Record<string, string>;
