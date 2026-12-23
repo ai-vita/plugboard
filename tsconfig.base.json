@@ -8,6 +8,7 @@
     "moduleDetection": "force",
     "resolveJsonModule": true,
     "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,

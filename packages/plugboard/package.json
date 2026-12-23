@@ -1,0 +1,91 @@
+{
+  "name": "plugboard",
+  "version": "0.0.0",
+  "description": "Embeddable capability layer for AI agents: remote MCP connectors, Agent Skills and an MCP gateway",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ai-vita/plugboard.git",
+    "directory": "packages/plugboard"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./drizzle": {
+      "types": "./dist/drizzle/index.d.mts",
+      "default": "./dist/drizzle/index.mjs"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.mts",
+      "default": "./dist/react/index.mjs"
+    },
+    "./tanstack-ai": {
+      "types": "./dist/tanstack-ai/index.d.mts",
+      "default": "./dist/tanstack-ai/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "ipaddr.js": "^2.2.0",
+    "undici": "^7.16.0",
+    "zod": "^4.2.0"
+  },
+  "peerDependencies": {
+    "@tanstack/ai": "^1.15.0",
+    "@tanstack/ai-harness": "^0.9.0",
+    "@tanstack/ai-mcp": "^1.5.0",
+    "@tanstack/ai-skills": "^1.0.8",
+    "drizzle-orm": "^0.45.0",
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/ai": {
+      "optional": true
+    },
+    "@tanstack/ai-harness": {
+      "optional": true
+    },
+    "@tanstack/ai-mcp": {
+      "optional": true
+    },
+    "@tanstack/ai-skills": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@tanstack/ai": "^1.15.0",
+    "@tanstack/ai-harness": "^0.9.0",
+    "@tanstack/ai-mcp": "^1.5.0",
+    "@tanstack/ai-skills": "^1.0.8",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "drizzle-orm": "^0.45.0",
+    "react": "^19.0.0",
+    "tsdown": "^0.23.0",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.10"
+  }
+}
