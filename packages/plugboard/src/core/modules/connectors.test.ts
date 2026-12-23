@@ -444,7 +444,12 @@ describe("reading connectors", () => {
     for (const user of ["admin", "member", "other"]) {
       const list = await (await caps.handler(request("/connectors", { user }))).text();
       const one = await (await caps.handler(request(`/connectors/${a.id}`, { user }))).text();
-      for (const body of [list, one]) {
+      const ctx = users[user] as Context;
+      const fromApi = [
+        JSON.stringify(await caps.api.connectors.list(ctx)),
+        JSON.stringify(await caps.api.connectors.get(ctx, { id: a.id })),
+      ];
+      for (const body of [list, one, ...fromApi]) {
         expect(body).not.toContain("SECRET-VALUE");
         expect(body).not.toContain("CLIENT-SECRET");
         expect(body).not.toContain("secrets");
@@ -678,5 +683,156 @@ describe("the pre-registered client", () => {
     await expect(
       caps.api.connectors.deleteClient(elsewhere, { id: view.id }),
     ).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("checks on what is stored", () => {
+  test("refuses bad header declarations from every source, with every issue", async () => {
+    const { caps } = setup();
+    const res = await caps.handler(
+      request("/connectors", {
+        method: "POST",
+        user: "admin",
+        json: custom("Bad", {
+          headers: [
+            { name: "Bad Name" },
+            { name: "X\r\nInjected" },
+            { name: "Content-Type" },
+            { name: "Mcp-Session-Id" },
+            { name: "X-Key" },
+            { name: "x-key" },
+            { name: "Authorization", value: "Bearer {token}" },
+          ],
+        }),
+      }),
+    );
+    expect(res.status).toBe(400);
+    const issues = (await errorOf(res)).details?.issues as { path: unknown[]; code: string }[];
+    expect(issues.map((i) => [i.path, i.code])).toEqual([
+      [["headers", 0, "name"], "invalid_header_name"],
+      [["headers", 1, "name"], "invalid_header_name"],
+      [["headers", 2, "name"], "reserved_header"],
+      [["headers", 3, "name"], "reserved_header"],
+      [["headers", 5, "name"], "duplicate_header"],
+      [["headers", 6, "value"], "undeclared_variable"],
+    ]);
+
+    await expect(
+      caps.api.connectors.create(admin, {
+        registry: { ...registryResult, headers: [{ name: "Host" }] },
+      }),
+    ).rejects.toMatchObject({ code: "validation" });
+    const view = await caps.api.connectors.create(admin, custom("Good"));
+    await expect(
+      caps.api.connectors.update(admin, { id: view.id, headers: [{ name: "a b" }] }),
+    ).rejects.toMatchObject({ code: "validation" });
+    // A declared variable is fine.
+    const ok = await caps.api.connectors.update(admin, {
+      id: view.id,
+      headers: [{ name: "Authorization", value: "Bearer {token}", variables: { token: {} } }],
+    });
+    expect(ok.headers?.[0]?.name).toBe("Authorization");
+  });
+
+  test("a registry result with an empty title and name takes the URL's host", async () => {
+    const { caps } = setup();
+    const view = await caps.api.connectors.create(admin, {
+      registry: { ...registryResult, title: "  ", name: " " },
+    });
+    expect(view).toMatchObject({ title: "search.example", slug: "search-example" });
+  });
+
+  test("long titles and descriptions are cut by characters, never mid-pair", async () => {
+    const { caps } = setup({
+      catalog: {
+        add: [
+          { ...docs, id: "long", title: `${"t".repeat(254)}😀😀`, description: "d".repeat(20_000) },
+        ],
+      },
+    });
+    const curated = await caps.api.connectors.create(admin, { catalogId: "long" });
+    expect(Array.from(curated.title)).toHaveLength(255);
+    expect(curated.title.endsWith("😀")).toBe(true);
+    expect(curated.description).toHaveLength(10_000);
+    const fromRegistry = await caps.api.connectors.create(admin, {
+      registry: { ...registryResult, title: "😀".repeat(300), description: "d".repeat(20_000) },
+    });
+    expect(Array.from(fromRegistry.title)).toHaveLength(255);
+    expect(fromRegistry.description).toHaveLength(10_000);
+    await expect(
+      caps.api.connectors.update(admin, { id: curated.id, description: "d".repeat(10_001) }),
+    ).rejects.toMatchObject({ code: "validation" });
+  });
+
+  test("caps.api checks explicit slugs that bypass the route schemas", async () => {
+    const { caps } = setup();
+    await expect(
+      caps.api.connectors.create(admin, custom("X", { slug: "Not A Slug" })),
+    ).rejects.toMatchObject({ code: "validation" });
+    const view = await caps.api.connectors.create(admin, custom("Y"));
+    await expect(
+      caps.api.connectors.update(admin, { id: view.id, slug: "x".repeat(25) }),
+    ).rejects.toMatchObject({ code: "validation" });
+  });
+
+  test("the client issuer must be an https issuer URL, stored as given", async () => {
+    const { caps, store } = setup({ dangerouslyAllowPrivateNetwork: false });
+    const view = await caps.api.connectors.create(admin, custom("Z"));
+    for (const issuer of [
+      "auth.example",
+      "http://auth.example",
+      "https://auth.example?x=1",
+      "https://auth.example#",
+      "https://u:p@auth.example",
+    ]) {
+      await expect(
+        caps.api.connectors.setClient(admin, { id: view.id, issuer, clientId: "c" }),
+      ).rejects.toMatchObject({ code: "validation" });
+    }
+    await caps.api.connectors.setClient(admin, {
+      id: view.id,
+      issuer: "https://auth.example",
+      clientId: "c",
+    });
+    const row = await store.connectors.get("org_a", view.id);
+    expect(
+      decryptJson(cipher, row?.client as Encrypted<ConnectorClient>, aad.connectorClient(view.id))
+        .issuer,
+    ).toBe("https://auth.example");
+  });
+
+  test("the list applies a host's per-connector authorize rule like GET /connectors/:id", async () => {
+    let hidden = "";
+    let managed = "";
+    const { caps } = setup({
+      authorize: (ctx, action, resource) => {
+        const id = resource?.type === "connector" ? resource.id : undefined;
+        if (action === "connector.read") return id !== hidden;
+        if (action === "connector.manage")
+          return ctx.role === "admin" && (!id || !managed || id === managed);
+        return true;
+      },
+    });
+    const a = await caps.api.connectors.create(admin, custom("A"));
+    const b = await caps.api.connectors.create(admin, custom("B"));
+    const c = await caps.api.connectors.create(admin, custom("C"));
+    for (const v of [a, b]) {
+      await caps.api.connectors.setClient(admin, {
+        id: v.id,
+        issuer: "https://i.example",
+        clientId: v.slug,
+      });
+    }
+    hidden = c.id;
+    managed = a.id;
+    const items = (await caps.api.connectors.list(admin)).items;
+    expect(items.map((v) => [v.slug, v.client?.clientId ?? null])).toEqual([
+      ["a", "a"],
+      ["b", null],
+    ]);
+    expect((await caps.api.connectors.get(admin, { id: b.id })).client).toBeNull();
+    await expect(caps.api.connectors.get(admin, { id: c.id })).rejects.toMatchObject({
+      code: "forbidden",
+    });
   });
 });

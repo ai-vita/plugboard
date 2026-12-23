@@ -744,6 +744,7 @@ describe("plugboard()", () => {
     await expect(c.handler(request("/skills", { user: "member" }))).rejects.toThrow(
       /caps\.api\.skills\.list is not implemented yet/,
     );
+    // Whoever implements the registry module (#7) moves this to another unimplemented api.
     await expect(c.api.registry.search(member)).rejects.toThrow(/not implemented yet/);
     // A route without a caps.api function and no module route yet.
     await expect(c.handler(request("/mcp", { method: "POST" }))).rejects.toThrow(

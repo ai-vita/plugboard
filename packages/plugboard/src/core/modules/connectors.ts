@@ -11,13 +11,14 @@ import { aad, encryptJson } from "../encrypted.ts";
 import { isPlugboardError, PlugboardError } from "../errors.ts";
 import type { Module, ModuleDeps } from "../module.ts";
 import type * as s from "../schemas.ts";
-import { defaultSlug, uniqueSlug } from "../tool-names.ts";
+import { defaultSlug, isValidSlug, uniqueSlug } from "../tool-names.ts";
 import type {
   Connection,
   Connector,
   ConnectorClient,
   ConnectorPatch,
   Context,
+  HeaderDecl,
   NewConnector,
   Sharing,
 } from "../types.ts";
@@ -25,15 +26,90 @@ import type { ConnectorView } from "../views.ts";
 
 type CreateInput = z.infer<typeof s.createConnectorBody>;
 
-/** `title` is varchar(255) (data-model.md §1); registry titles have no limit. */
+/** `title` is varchar(255) (data-model.md §1), counted in characters. */
 const TITLE_MAX = 255;
+/** Fits MySQL's `text` (65,535 bytes) at 4 bytes per character (catalog.md §2.1). */
+const DESCRIPTION_MAX = 10_000;
 /** How often a default slug is chosen again when a concurrent install took it first. */
 const SLUG_ATTEMPTS = 5;
 
+interface Issue {
+  path: (string | number)[];
+  code: string;
+  message: string;
+}
+
 function invalid(path: string, code: string, message: string): PlugboardError<"validation"> {
-  return new PlugboardError("validation", message, {
-    issues: [{ path: [path], code, message }],
+  return new PlugboardError("validation", message, { issues: [{ path: [path], code, message }] });
+}
+
+/** At most `max` characters (code points, so a surrogate pair is never split). */
+function clip(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : chars.slice(0, max).join("");
+}
+
+/** An RFC 9110 field name. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/** Headers the HTTP stack or the MCP transport sets; a connector may not declare them. */
+const RESERVED_HEADERS = new Set([
+  "accept",
+  "connection",
+  "content-length",
+  "content-type",
+  "host",
+  "keep-alive",
+  "last-event-id",
+  "mcp-protocol-version",
+  "mcp-session-id",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+/**
+ * Header declarations come from admins and from registry publishers, and #6 and the runtime build
+ * real headers from them, so they are checked before they are stored (catalog.md §2.1).
+ */
+function checkHeaders(headers: readonly HeaderDecl[] | null | undefined): HeaderDecl[] | null {
+  if (!headers) return null;
+  const issues: Issue[] = [];
+  const seen = new Set<string>();
+  headers.forEach((h, i) => {
+    const issue = (code: string, message: string) =>
+      issues.push({ path: ["headers", i, "name"], code, message });
+    const lower = h.name.toLowerCase();
+    if (!HEADER_NAME.test(h.name)) issue("invalid_header_name", `"${h.name}" is not a header name`);
+    else if (RESERVED_HEADERS.has(lower)) issue("reserved_header", `${h.name} is set by Plugboard`);
+    else if (seen.has(lower)) issue("duplicate_header", `${h.name} is declared twice`);
+    seen.add(lower);
+    for (const [, variable] of (h.value ?? "").matchAll(/\{([^{}]*)\}/g)) {
+      if (!h.variables || !Object.hasOwn(h.variables, variable as string)) {
+        issues.push({
+          path: ["headers", i, "value"],
+          code: "undeclared_variable",
+          message: `{${variable}} is not declared in variables`,
+        });
+      }
+    }
   });
+  if (issues.length > 0) {
+    throw new PlugboardError("validation", "invalid header declarations", { issues });
+  }
+  return structuredClone([...headers]);
+}
+
+/** `caps.api` callers skip the route schemas, so an explicit slug is checked here too. */
+function checkSlug(slug: string): string {
+  if (!isValidSlug(slug)) {
+    throw invalid(
+      "slug",
+      "invalid_slug",
+      "a slug is a-z, 0-9 and -, starts with a letter, at most 24",
+    );
+  }
+  return slug;
 }
 
 /** Whether a sharing value leaves at least one scope that `config.connectionModes` allows. */
@@ -72,6 +148,25 @@ function allowedUrl(url: string, deps: ModuleDeps): string {
   }).href;
 }
 
+/**
+ * The OAuth client is used only when its issuer matches the discovered one as a string (auth.md
+ * §1.2, `issuersMatch`), so it must be an issuer identifier (RFC 8414 §2): an absolute https URL
+ * without query or fragment. It is stored as given rather than normalized by `URL`.
+ */
+function checkIssuer(issuer: string, deps: ModuleDeps): void {
+  const url = URL.parse(issuer);
+  const schemeOk =
+    url?.protocol === "https:" ||
+    (url?.protocol === "http:" && deps.config.dangerouslyAllowPrivateNetwork);
+  if (!url || !schemeOk || /[?#]/.test(issuer) || url.username || url.password) {
+    throw invalid(
+      "issuer",
+      "invalid_issuer",
+      "the issuer is an https URL without query or fragment",
+    );
+  }
+}
+
 /** What a create input installs, before the slug is chosen. */
 type Draft = Omit<NewConnector, "orgId" | "slug" | "createdBy"> & { slug?: string };
 
@@ -84,14 +179,14 @@ function draftFrom(input: CreateInput, deps: ModuleDeps): Draft {
     }
     return {
       ...common,
-      title: entry.title,
-      description: entry.description,
+      title: clip(entry.title, TITLE_MAX),
+      description: clip(entry.description, DESCRIPTION_MAX),
       iconUrl: entry.iconUrl ?? null,
       catalogId: entry.id,
       source: "curated",
       url: allowedUrl(entry.url, deps),
       sharing: suggestedSharing(entry.sharing, deps),
-      headers: entry.headers ? structuredClone(entry.headers) : null,
+      headers: checkHeaders(entry.headers),
     };
   }
   if ("registry" in input) {
@@ -99,16 +194,18 @@ function draftFrom(input: CreateInput, deps: ModuleDeps): Draft {
       throw invalid("registry", "registry_disabled", "registry search is turned off");
     }
     const r = input.registry;
+    const url = allowedUrl(r.url, deps);
     return {
       ...common,
-      title: (r.title?.trim() || r.name).slice(0, TITLE_MAX),
-      description: r.description,
+      // Registry fields come from any publisher: an empty title and name fall back to the host.
+      title: clip(r.title?.trim() || r.name.trim() || new URL(url).hostname, TITLE_MAX),
+      description: r.description === null ? null : clip(r.description, DESCRIPTION_MAX),
       iconUrl: null,
       catalogId: null,
       source: "registry",
-      url: allowedUrl(r.url, deps),
+      url,
       sharing: suggestedSharing(undefined, deps),
-      headers: r.headers ? structuredClone(r.headers) : null,
+      headers: checkHeaders(r.headers),
     };
   }
   return {
@@ -123,8 +220,8 @@ function draftFrom(input: CreateInput, deps: ModuleDeps): Draft {
       input.sharing === undefined
         ? suggestedSharing(undefined, deps)
         : checkSharing(input.sharing, deps),
-    headers: input.headers ? structuredClone(input.headers) : null,
-    ...(input.slug === undefined ? {} : { slug: input.slug }),
+    headers: checkHeaders(input.headers),
+    ...(input.slug === undefined ? {} : { slug: checkSlug(input.slug) }),
   };
 }
 
@@ -159,12 +256,17 @@ async function load(deps: ModuleDeps, ctx: Context, id: string): Promise<Connect
 }
 
 /**
- * Whether the caller may manage connectors (admins by default, or what `config.authorize`
- * says): only then does a view show the pre-registered client's issuer and id.
+ * Whether `deps.authorize` allows the action. `connector.manage` on a connector decides whether
+ * its view shows the pre-registered client's issuer and id (admins by default).
  */
-async function canManage(deps: ModuleDeps, ctx: Context, id?: string): Promise<boolean> {
+async function allowed(
+  deps: ModuleDeps,
+  ctx: Context,
+  action: "connector.read" | "connector.manage",
+  resource: { type: "connector"; id: string },
+): Promise<boolean> {
   try {
-    await deps.authorize(ctx, "connector.manage", id ? { type: "connector", id } : undefined);
+    await deps.authorize(ctx, action, resource);
     return true;
   } catch (error) {
     if (isPlugboardError(error, "forbidden")) return false;
@@ -190,7 +292,7 @@ function toView(
 async function viewOne(deps: ModuleDeps, ctx: Context, row: Connector): Promise<ConnectorView> {
   const [connections, manage] = await Promise.all([
     deps.store.connections.listByConnector(ctx.orgId, row.id),
-    canManage(deps, ctx, row.id),
+    allowed(deps, ctx, "connector.manage", { type: "connector", id: row.id }),
   ]);
   return toView(deps, ctx, row, connections, manage);
 }
@@ -205,14 +307,22 @@ function connectorsApi(deps: ModuleDeps): Partial<Api["connectors"]> {
   return {
     async list(ctx) {
       await deps.authorize(ctx, "connector.read");
-      const [rows, connections, manage] = await Promise.all([
+      const [rows, connections] = await Promise.all([
         deps.store.connectors.list(ctx.orgId),
         deps.store.connections.listForUser(ctx.orgId, ctx.userId),
-        canManage(deps, ctx),
       ]);
       // The store's list order is not part of its contract; the API lists in install order.
       rows.sort(byInstallOrder);
-      return { items: rows.map((row) => toView(deps, ctx, row, connections, manage)) };
+      const items: ConnectorView[] = [];
+      for (const row of rows) {
+        // Per connector, as GET /connectors/:id checks, so a host's authorize rule that decides
+        // by connector hides the same connectors and shows the same clients in both.
+        const resource = { type: "connector", id: row.id } as const;
+        if (!(await allowed(deps, ctx, "connector.read", resource))) continue;
+        const manage = await allowed(deps, ctx, "connector.manage", resource);
+        items.push(toView(deps, ctx, row, connections, manage));
+      }
+      return { items };
     },
 
     async create(ctx, input) {
@@ -230,13 +340,16 @@ function connectorsApi(deps: ModuleDeps): Partial<Api["connectors"]> {
       const current = await load(deps, ctx, input.id);
       const patch: ConnectorPatch = {};
       if (input.title !== undefined) patch.title = input.title;
-      if (input.slug !== undefined) patch.slug = input.slug;
-      if (input.description !== undefined) patch.description = input.description;
+      if (input.slug !== undefined) patch.slug = checkSlug(input.slug);
+      if (input.description !== undefined) {
+        if (input.description !== null && Array.from(input.description).length > DESCRIPTION_MAX) {
+          throw invalid("description", "too_long", `at most ${DESCRIPTION_MAX} characters`);
+        }
+        patch.description = input.description;
+      }
       if (input.enabled !== undefined) patch.enabled = input.enabled;
       if (input.sharing !== undefined) patch.sharing = checkSharing(input.sharing, deps);
-      if (input.headers !== undefined) {
-        patch.headers = input.headers === null ? null : structuredClone(input.headers);
-      }
+      if (input.headers !== undefined) patch.headers = checkHeaders(input.headers);
       const row =
         Object.keys(patch).length === 0
           ? current
@@ -253,6 +366,7 @@ function connectorsApi(deps: ModuleDeps): Partial<Api["connectors"]> {
 
     async setClient(ctx, input) {
       await deps.authorize(ctx, "connector.manage", { type: "connector", id: input.id });
+      checkIssuer(input.issuer, deps);
       await load(deps, ctx, input.id);
       const client: ConnectorClient = {
         issuer: input.issuer,
