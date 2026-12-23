@@ -26,7 +26,7 @@ To use a real model, copy `.env.example` to `.env.local` and set `PLUGBOARD_MODE
 
 ## Production build
 
-`pnpm build` and `pnpm start` in this folder. `next start` needs `BETTER_AUTH_SECRET` (at least 32 random characters) and `BETTER_AUTH_URL`.
+`pnpm build` and `pnpm start` in this folder: the migrations (`drizzle/`) and the data folder are found from the working directory. `next start` needs `BETTER_AUTH_SECRET` (at least 32 random characters) and `BETTER_AUTH_URL`.
 
 ## Tests
 
