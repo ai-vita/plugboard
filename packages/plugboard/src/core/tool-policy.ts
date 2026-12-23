@@ -17,8 +17,8 @@ function isTier(value: unknown): value is Tier {
  * 3. else `allow` if the server declares `annotations.readOnlyHint === true`, otherwise `ask`.
  *
  * Only own keys of `policy.tools` count, so a tool named `constructor` or `toString` never picks
- * up an inherited property. A value that is not a tier (a row written around the policy route's
- * validation) counts as unset and falls through to the next step.
+ * up an inherited property. A `tools` entry or `default` whose value is not a tier (a row written
+ * around the policy route's validation) counts as unset and falls through to the next step.
  */
 export function resolveTier(policy: Policy, tool: Pick<ToolDef, "name" | "annotations">): Tier {
   const tools = policy.tools;

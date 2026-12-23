@@ -26,12 +26,16 @@ export const policyModule: Module = {
   api: ({ store, authorize }) => ({
     connectors: {
       async setPolicy(ctx, input) {
-        // The role check comes first so a member gets forbidden, not a hint about which ids
-        // exist; the second check passes the loaded connector for hosts whose authorize reads it.
-        await authorize(ctx, "connector.manage");
+        if (typeof input?.id !== "string") {
+          throw new PlugboardError("validation", "Invalid input", {
+            issues: [{ code: "invalid_type", path: ["id"], message: "Expected a connector id" }],
+          });
+        }
+        // Authorize before loading, so a member gets forbidden, not a hint about which ids exist.
+        // A connector ref needs only the id, so one check serves hosts that authorize per connector.
+        await authorize(ctx, "connector.manage", { type: "connector", id: input.id });
         const connector = await store.connectors.get(ctx.orgId, input.id);
         if (!connector) throw new PlugboardError("not_found", "Connector not found");
-        await authorize(ctx, "connector.manage", { type: "connector", id: connector.id });
 
         // PUT replaces the whole policy; an absent key means "use the rule" (connections.md §3).
         const policy = parsePolicy(input.policy);

@@ -131,15 +131,28 @@ describe("PUT /connectors/:id/policy", () => {
       expect(await policyOf()).toEqual({ default: "ask", tools: { search: "allow" } });
     });
 
-    test("a host authorize override sees the loaded connector", async () => {
+    test("a host authorize override is asked once, with the connector", async () => {
       const authorize = vi.fn((ctx: Context) => ctx.role === "member");
       const { connector, put } = await setup({ authorize });
       expect((await put(connector.id, { default: "allow" }, "member")).status).toBe(200);
+      expect(authorize).toHaveBeenCalledTimes(1);
       expect(authorize).toHaveBeenCalledWith(users.member, "connector.manage", {
         type: "connector",
         id: connector.id,
       });
       expect((await put(connector.id, {}, "admin")).status).toBe(403);
+    });
+
+    test("a host that grants connector.manage per connector is honoured", async () => {
+      const { store, connector, put } = await setup({
+        authorize: (_ctx, action, resource) =>
+          action === "connector.manage" &&
+          resource?.type === "connector" &&
+          resource.id === connector.id,
+      });
+      const other = await store.connectors.create(connectorRow({ slug: "linear" }));
+      expect((await put(connector.id, { default: "allow" }, "member")).status).toBe(200);
+      expect((await put(other.id, { default: "allow" }, "member")).status).toBe(403);
     });
   });
 
@@ -152,6 +165,9 @@ describe("PUT /connectors/:id/policy", () => {
       ["an unknown gatewayAsk", { gatewayAsk: "show" }],
       ["an unknown key", { default: "allow", extra: true }],
       ["a body that is not an object", ["allow"]],
+      ["an empty tool name", { tools: { "": "block" } }],
+      ["a tool name with NUL", { tools: { "a\u0000b": "block" } }],
+      ["a __proto__ tool name, whatever its value", { tools: { ["__proto__"]: "block" } }],
     ])("rejects %s", async (_, body) => {
       const { connector, put, policyOf } = await setup();
       const res = await put(connector.id, body);
@@ -166,6 +182,18 @@ describe("PUT /connectors/:id/policy", () => {
       expect(error.details).toMatchObject({
         issues: [expect.objectContaining({ path: ["body", "tools", "search"] })],
       });
+    });
+
+    test("a __proto__ tool name in the raw JSON is rejected, not silently dropped", async () => {
+      const { connector, put, policyOf } = await setup();
+      for (const body of ['{"tools":{"__proto__":"block"}}', '{"tools":{"__proto__":"nope"}}']) {
+        const res = await put(connector.id, body);
+        expect(res.status).toBe(400);
+        expect((await errorOf(res)).details).toMatchObject({
+          issues: [expect.objectContaining({ path: ["body", "tools", "__proto__"] })],
+        });
+      }
+      expect(await policyOf()).toEqual({ default: "ask", tools: { search: "allow" } });
     });
 
     test.each(["list", "hide"] as const)("accepts gatewayAsk %s", async (gatewayAsk) => {
@@ -219,6 +247,16 @@ describe("caps.api.connectors.setPolicy", () => {
     await caps.api.connectors.setPolicy(users.admin as Context, { id: connector.id, policy });
     (policy.tools as Record<string, string>).search = "allow";
     expect(await policyOf()).toEqual({ tools: { search: "block" } });
+  });
+
+  test("rejects input without a connector id as validation", async () => {
+    const { caps } = await setup();
+    for (const input of [null, {}, { id: 1, policy: {} }]) {
+      const error = await caps.api.connectors
+        .setPolicy(users.admin as Context, input as never)
+        .catch((e: unknown) => e);
+      expect(isPlugboardError(error) && error.code).toBe("validation");
+    }
   });
 
   test("checks the role before the connector exists", async () => {

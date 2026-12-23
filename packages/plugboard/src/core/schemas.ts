@@ -2,6 +2,7 @@
 // schema of a contracts.md type is annotated with that type, so the two cannot drift apart.
 
 import { z } from "zod";
+import { noProtoKey, policyToolNameSchema } from "./policy-tool-names.ts";
 import { SLUG_PATTERN } from "./tool-names.ts";
 import type {
   AuthType,
@@ -46,7 +47,7 @@ export const slugSchema = z.string().regex(SLUG_PATTERN);
 
 export const policySchema: z.ZodType<Policy> = z.strictObject({
   default: tierSchema.optional(),
-  tools: z.record(z.string(), tierSchema).optional(),
+  tools: noProtoKey.pipe(z.record(policyToolNameSchema, tierSchema)).optional(),
   gatewayAsk: z.enum(["list", "hide"]).optional(),
 });
 

@@ -13,7 +13,7 @@ type AuthType = "none" | "headers" | "oauth";
 
 interface Policy {
   default?: Tier;                     // connector-wide default; absent = use the hint rule (connections.md §3)
-  tools?: Record<string, Tier>;       // keyed by the server's own tool name
+  tools?: Record<string, Tier>;       // keyed by the server's own tool name; non-empty, no NUL, not __proto__ (connections.md §3)
   gatewayAsk?: "list" | "hide";       // default "list" (gateway.md §4)
 }
 
