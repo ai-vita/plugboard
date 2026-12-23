@@ -723,7 +723,10 @@ describe("plugboard()", () => {
     expect(deps?.config).toBe(c.config);
     expect(deps?.store).toBe(store);
     expect(typeof deps?.authorize).toBe("function");
-    expect(() => deps?.crypto.encrypt("x", "aad")).toThrow(/createCrypto/);
+    // The cipher uses the configured secrets (auth.md §3.1).
+    const envelope = deps?.crypto.encrypt("plain", "connection:cnx_1") ?? "";
+    expect(envelope).toMatch(/^pb1\./);
+    expect(deps?.crypto.decrypt(envelope, "connection:cnx_1")).toBe("plain");
     await expect(deps?.fetch("https://example.com", { purpose: "mcp" })).rejects.toThrow(
       /createCheckedFetch/,
     );
