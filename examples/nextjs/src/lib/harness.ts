@@ -5,10 +5,12 @@ import { memoryPersistence } from "@tanstack/ai-persistence";
 import { getAuth } from "./auth";
 import { createModel } from "./model";
 import { activeOrganization } from "./org";
+import { chatThreadId } from "./threads";
 
 export type ExampleUser = { id: string; name: string; tenantId?: string };
 
 function createHandler() {
+  const members = membersOnly();
   const assistant = defineHarness({
     name: "plugboard-example/assistant",
     adapter: createModel(),
@@ -28,7 +30,14 @@ function createHandler() {
         if (!org) return null;
         return { id: session.user.id, name: session.user.name, tenantId: org.id };
       },
-      rules: membersOnly(),
+      // The harness makes whoever opens a new thread its owner, and thread ids are predictable,
+      // so a member may only use their own thread; another member could otherwise claim it first.
+      rules: {
+        ...members,
+        isAllowed: (input) =>
+          input.session.threadId === chatThreadId(input.user.tenantId ?? "", input.user.id) &&
+          members.isAllowed(input),
+      },
       // The model key belongs to the server, not to each user.
       allowServerEnvKeys: true,
     },
