@@ -44,7 +44,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           <CardDescription>Plugboard example app</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={onSubmit} className="grid gap-4">
+          <form method="post" onSubmit={onSubmit} className="grid gap-4">
             {signUp && (
               <div className="grid gap-2">
                 <Label htmlFor="name">Name</Label>
