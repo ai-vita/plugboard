@@ -2,3 +2,8 @@ packages:
   - packages/*
   - registry
   - examples/*
+
+# Build scripts stay off: esbuild (via drizzle-kit, used only in tests) runs from its
+# platform package without its postinstall.
+allowBuilds:
+  esbuild: false

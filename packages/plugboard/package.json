@@ -51,7 +51,8 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:mysql": "vitest run src/drizzle/store.mysql.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
@@ -89,13 +90,16 @@
     }
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@tanstack/ai": "^1.15.0",
     "@tanstack/ai-harness": "^0.9.0",
     "@tanstack/ai-mcp": "^1.5.0",
     "@tanstack/ai-skills": "^1.0.8",
     "@types/node": "^22.19.0",
     "@types/react": "^19.2.0",
+    "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.0",
+    "mysql2": "^3.27.0",
     "react": "^19.0.0",
     "tsdown": "^0.23.0",
     "typescript": "^7.1.2",

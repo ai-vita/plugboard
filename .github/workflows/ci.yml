@@ -57,5 +57,4 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The Drizzle store issue adds a `test:mysql` script; until then this runs nothing.
       - run: pnpm test:mysql
