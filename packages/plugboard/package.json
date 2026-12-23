@@ -2,7 +2,20 @@
   "name": "plugboard",
   "version": "0.0.0",
   "description": "Embeddable capability layer for AI agents: remote MCP connectors, Agent Skills and an MCP gateway",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "agent",
+    "ai",
+    "skills",
+    "oauth",
+    "connectors"
+  ],
   "license": "MIT",
+  "homepage": "https://github.com/ai-vita/plugboard#readme",
+  "bugs": {
+    "url": "https://github.com/ai-vita/plugboard/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ai-vita/plugboard.git",
