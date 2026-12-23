@@ -84,7 +84,11 @@ export class PlugboardError<C extends ErrorCode = ErrorCode> extends Error {
     const error = (body as { error?: unknown }).error;
     if (typeof error !== "object" || error === null) return null;
     const { code, message, details } = error as Record<string, unknown>;
-    if (typeof code !== "string" || !(code in ERROR_STATUS) || typeof message !== "string") {
+    if (
+      typeof code !== "string" ||
+      !Object.hasOwn(ERROR_STATUS, code) ||
+      typeof message !== "string"
+    ) {
       return null;
     }
     return new (PlugboardError as new (c: string, m: string, d?: unknown) => PlugboardError)(
@@ -106,6 +110,19 @@ export function isPlugboardError<C extends ErrorCode>(
 export function isAuthRequired(error: unknown): error is PlugboardError<"auth_required"> {
   return isPlugboardError(error, "auth_required");
 }
+
+/**
+ * Codes the OAuth callback puts in its redirect as `plugboard=error&code=<code>` (contracts.md
+ * §2). The authorization server's own `error` values pass through too, hence the string tail.
+ */
+export type OAuthCallbackErrorCode =
+  | "state_mismatch"
+  | "context_mismatch"
+  | "issuer_mismatch"
+  | "forbidden"
+  | "access_denied"
+  | "upstream_error"
+  | (string & {});
 
 /** Body of every stub that a later issue fills in (contracts.md §5). */
 export function notImplemented(what: string): never {

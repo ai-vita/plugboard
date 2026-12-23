@@ -55,6 +55,7 @@ describe("PlugboardError", () => {
     expect(PlugboardError.fromJSON({ error: { code: "nope", message: "x" } })).toBeNull();
     expect(PlugboardError.fromJSON({ message: "x" })).toBeNull();
     expect(PlugboardError.fromJSON(null)).toBeNull();
+    expect(PlugboardError.fromJSON({ error: { code: "toString", message: "x" } })).toBeNull();
   });
 });
 
