@@ -14,7 +14,6 @@ const HKDF_INFO = "plugboard:v1";
 const MIN_SECRET_BYTES = 32;
 
 const KID = /^[0-9a-f]{8}$/;
-const BASE64URL = /^[A-Za-z0-9_-]*$/;
 
 interface Key {
   kid: string;
@@ -34,10 +33,13 @@ function checkAad(aad: string): void {
   if (!aad.isWellFormed()) throw new Error("plugboard crypto: the AAD is not well-formed Unicode");
 }
 
-/** Strict base64url: rejects stray characters and non-canonical encodings, which Buffer accepts. */
+/**
+ * Strict base64url: Buffer skips stray characters and accepts padding and non-canonical
+ * trailing bits, so only a part that re-encodes to itself is accepted.
+ */
 function decodePart(part: string, name: string): Buffer {
   const bytes = Buffer.from(part, "base64url");
-  if (!BASE64URL.test(part) || bytes.toString("base64url") !== part) {
+  if (bytes.toString("base64url") !== part) {
     throw new Error(`plugboard crypto: malformed envelope (${name} is not base64url)`);
   }
   return bytes;
@@ -96,8 +98,9 @@ export function createCrypto(secrets: string[]): Cipher {
       const iv = decodePart(ivPart, "iv");
       const ciphertext = decodePart(ciphertextPart, "ciphertext");
       const tag = decodePart(tagPart, "tag");
-      if (iv.length !== IV_BYTES)
+      if (iv.length !== IV_BYTES) {
         throw new Error("plugboard crypto: malformed envelope (iv length)");
+      }
       if (tag.length !== TAG_BYTES) {
         throw new Error("plugboard crypto: malformed envelope (tag length)");
       }
