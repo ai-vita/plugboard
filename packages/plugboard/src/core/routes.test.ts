@@ -157,7 +157,7 @@ describe("schemas", () => {
     ).toBe(false);
   });
 
-  test("catalog entries need an https URL and a slug id", () => {
+  test("catalog entries need an http(s) URL and a slug id", () => {
     const entry = {
       id: "linear",
       title: "Linear",
@@ -167,8 +167,11 @@ describe("schemas", () => {
     };
     expect(s.catalogEntrySchema.safeParse(entry).success).toBe(true);
     expect(
-      s.catalogEntrySchema.safeParse({ ...entry, url: "http://mcp.linear.app/mcp" }).success,
-    ).toBe(false);
+      s.catalogEntrySchema.safeParse({ ...entry, url: "http://127.0.0.1:4000/mcp" }).success,
+    ).toBe(true);
+    expect(s.catalogEntrySchema.safeParse({ ...entry, url: "ftp://x.example/mcp" }).success).toBe(
+      false,
+    );
     expect(s.catalogEntrySchema.safeParse({ ...entry, id: "Linear" }).success).toBe(false);
   });
 
@@ -181,5 +184,14 @@ describe("schemas", () => {
       s.installSkillBody.safeParse({ scope: "personal", url: "https://github.com/o/r" }).success,
     ).toBe(true);
     expect(s.installSkillBody.safeParse({ scope: "team", repo: "o/r" }).success).toBe(false);
+    expect(s.installSkillBody.safeParse({ scope: "org", repo: "no-slash" }).success).toBe(false);
+    expect(s.installSkillBody.safeParse({ scope: "org", repo: "o/r/extra" }).success).toBe(false);
+  });
+
+  test("tool listing accepts refresh=0 and =1; tokens expire within ten years", () => {
+    expect(s.toolsQuery.safeParse({ refresh: "0" }).success).toBe(true);
+    expect(s.toolsQuery.safeParse({ refresh: "yes" }).success).toBe(false);
+    expect(s.createTokenBody.safeParse({ name: "x", expiresInDays: 3650 }).success).toBe(true);
+    expect(s.createTokenBody.safeParse({ name: "x", expiresInDays: 1e12 }).success).toBe(false);
   });
 });

@@ -73,7 +73,9 @@ export const catalogEntrySchema: z.ZodType<CatalogEntry> = z.object({
   id: slugSchema,
   title: z.string().min(1),
   description: z.string(),
-  url: z.url({ protocol: /^https$/ }),
+  // http only reaches the checked fetch with dangerouslyAllowPrivateNetwork (security.md §1),
+  // which the fixture entries of tests use.
+  url: z.url({ protocol: /^https?$/ }),
   iconUrl: z.string().optional(),
   homepage: z.string().optional(),
   auth: authTypeSchema,
@@ -223,7 +225,7 @@ export const setClientBody = z.strictObject({
   clientSecret: z.string().min(1).optional(),
 });
 
-export const toolsQuery = z.object({ refresh: z.enum(["1"]).optional() });
+export const toolsQuery = z.object({ refresh: z.enum(["0", "1"]).optional() });
 export const toolsOutput = z.object({
   tools: z.array(z.intersection(toolDefSchema, z.object({ tier: tierSchema }))),
   fetchedAt: isoDate.nullable(),
@@ -275,7 +277,8 @@ export const createSkillBody = z.strictObject({
 export const installSkillBody = z.union([
   z.strictObject({
     scope: skillScopeSchema,
-    repo: z.string().min(3),
+    /** `owner/name`, each part `^[A-Za-z0-9_.-]{1,100}$` (skills.md §3). */
+    repo: z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/),
     path: z.string().optional(),
     ref: z.string().optional(),
   }),
@@ -300,6 +303,6 @@ export const skillUpdateCheckOutput = z.object({
 export const tokenListOutput = z.object({ items: z.array(tokenViewSchema) });
 export const createTokenBody = z.strictObject({
   name: z.string().min(1).max(255),
-  expiresInDays: z.number().int().positive().optional(),
+  expiresInDays: z.number().int().positive().max(3650).optional(),
 });
 export const createTokenOutput = z.intersection(tokenViewSchema, z.object({ token: z.string() }));
