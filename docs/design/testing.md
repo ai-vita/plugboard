@@ -8,15 +8,17 @@ Vitest. The core is tested against the in-memory store; the Drizzle store agains
 
 A private workspace package, `@plugboard/fixtures`, provides local servers for tests and E2E:
 
-- `startMcpServer({ auth: "none" | "headers" | "oauth", tools?, headerName?, expectedHeader? })`: MCP SDK v2 server over Streamable HTTP with tools that have and lack `readOnlyHint`, a tool whose name has characters outside `[A-Za-z0-9_-]`, and a tool that echoes its input.
-- `startAuthServer({ cimd?: boolean, dcr?: boolean, preregistered?: { clientId, clientSecret }[], rotateRefreshTokens?: boolean, accessTokenTtl? })`: protected-resource and authorization-server metadata, PKCE, an authorization endpoint that approves at once (or via a test hook), token endpoint, single-use rotating refresh tokens with `invalid_grant` on reuse, CIMD document fetching and validation, DCR.
+- `startMcpServer({ auth: "none" | "headers" | "oauth", tools?, headerName?, expectedHeader?, authServer? })`: MCP SDK v2 server over Streamable HTTP with tools that have and lack `readOnlyHint`, a tool whose name has characters outside `[A-Za-z0-9_-]`, and a tool that echoes its input.
+- `startAuthServer({ cimd?: boolean, dcr?: boolean, preregistered?: { clientId, clientSecret }[], rotateRefreshTokens?: boolean, accessTokenTtl? })`: protected-resource and authorization-server metadata, PKCE, an authorization endpoint that approves at once (or via a test hook), token endpoint, single-use rotating refresh tokens with `invalid_grant` on reuse, CIMD document fetching and validation, with a `fetchClientDocument` hook so tests can use an https `baseURL` without TLS, and DCR.
 - Helpers to start a fixture MCP server protected by the fixture authorization server.
+- `startGitHubFixture({ repos })`: serves the commits API and codeload tarballs for skill installs, used through `config.github.apiUrl` and `codeloadUrl`.
+- `startRegistryFixture({ servers })`: serves `/v0.1/servers` for registry search.
 
 Tests run with `dangerouslyAllowPrivateNetwork: true`.
 
 ## 3. End-to-end
 
-Playwright against the example app with `PLUGBOARD_FAKE_MODEL=1` and fixture servers: sign up, create an organization, add a connector, connect (OAuth, API key, none), set a tool to Block and see it disappear from chat, call an Ask tool and approve it, install a skill and load it, create a token and call a tool through the gateway with an MCP SDK client.
+Playwright against a production build of the example app (`next build && next start` with `PLUGBOARD_E2E=1`, [security.md](security.md) §4), `PLUGBOARD_FAKE_MODEL=1` and fixture servers: sign up, create an organization, add a connector, connect (OAuth, API key, none), set a tool to Block and see it disappear from chat, call an Ask tool and approve it, install a skill and load it, create a token and call a tool through the gateway with an MCP SDK client.
 
 ## 4. Owner checks
 

@@ -15,3 +15,5 @@
 | D11 | `onToolCall` receives tool arguments; the host decides what to store ([runtime.md](runtime.md) §4) | 2026-12-23 |
 | D12 | Hooks have no data-fetching dependency ([client.md](client.md) §1) | 2026-12-23 |
 | D13 | The design is split into topic files under `docs/design/`, read progressively from README.md | 2026-12-23 |
+| D14 | Skill names follow the Agent Skills spec (lowercase), not Vita's looser rule ([skills.md](skills.md) §1) | 2026-12-23 |
+| D15 | Through the gateway, Ask tools are listed with `destructiveHint` by default and the client confirms; admins can hide them ([gateway.md](gateway.md) §4) | 2026-12-23 |

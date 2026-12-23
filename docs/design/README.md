@@ -49,6 +49,7 @@ The open-source edition is the package, a shadcn UI registry and a Next.js examp
 - Storing tool-call audit records: Plugboard calls an `onToolCall` hook and the host stores what it wants.
 - Edge runtimes: the SSRF protection needs Node's DNS and undici, so Plugboard supports the Node runtime only.
 
+- Through the gateway, Ask relies on the client's own confirmation, or the admin hides Ask tools there ([gateway.md](gateway.md) §4).
 
 ## 3. Concepts
 

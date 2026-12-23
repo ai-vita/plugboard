@@ -1,6 +1,6 @@
 # Data model
 
-Five tables, defined once per dialect in `plugboard/drizzle`. Column types: ids `varchar(32)`; host ids (`org_id`, user ids) `varchar(255)`; timestamps with milliseconds (`timestamp(3)`, `timestamptz(3)` on Postgres); JSON as `jsonb` on Postgres and `json` on MySQL; encrypted envelopes as `text` on Postgres and `mediumtext` on MySQL; binary as `bytea` on Postgres and `mediumblob` on MySQL. Every table has `created_at` and `updated_at`.
+Five tables, defined once per dialect in `plugboard/drizzle`. Column types: ids `varchar(32)`; host ids (`org_id`, user ids) `varchar(255)`; timestamps with milliseconds (`timestamptz(3)` on Postgres, `datetime(3)` in UTC on MySQL, which avoids `timestamp`'s 2038 limit); JSON as `jsonb` on Postgres and `json` on MySQL; encrypted envelopes as `text` on Postgres and `mediumtext` on MySQL; binary as `bytea` on Postgres and `mediumblob` on MySQL. Every table has `created_at` and `updated_at`.
 
 MySQL unique indexes allow many `NULL`s, so tables that need "one shared row" use a non-null `owner_key` column: the owner's user id, or `""` for shared or organization rows.
 
@@ -44,6 +44,7 @@ One set of credentials for a connector: the organization's shared connection, or
 | `expires_at` | timestamp, null | access-token expiry, for display |
 | `account_label` | varchar(255), null | [auth.md](auth.md) §1.5 |
 | `version` | int | default 0; incremented by every update; compare-and-swap for tokens ([auth.md](auth.md) §3.3) |
+| `credentials_version` | int | default 0; incremented when credentials change by connect, disconnect or new header values, not by token refresh; part of the client cache key ([runtime.md](runtime.md) §1) |
 | `created_by` | varchar(255) | |
 
 ## 3. `pb_skill`
@@ -54,7 +55,7 @@ One set of credentials for a connector: the organization's shared connection, or
 | `org_id` | varchar(255) | indexed |
 | `owner_user_id` | varchar(255), null | null for organization skills |
 | `owner_key` | varchar(255) | `owner_user_id` or `""`; unique with `org_id` and `name` |
-| `name` | varchar(64) | from `SKILL.md` frontmatter |
+| `name` | varchar(64) | from `SKILL.md` frontmatter, lowercase ([skills.md](skills.md) §1), so uniqueness is the same on both databases |
 | `description` | varchar(1024) | from frontmatter |
 | `source` | json | `{ type: "github", repo: "owner/name", path: string, ref: string, commit: string } \| { type: "upload" } \| { type: "authored" }` |
 | `revision` | int | starts at 1; incremented on every content change |

@@ -2,7 +2,7 @@
 
 ## 1. Routes
 
-All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON unless noted. "Auth" is `context` (needs `getContext`), `public` or `token` (gateway token). Responses use the row types of [contracts.md](contracts.md) §1 without secrets: a connection is returned as `{ id, scope, status, authType, accountLabel, expiresAt }`, never with `secrets`; a connector's `client` is returned as `{ issuer, clientId }` only.
+All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON unless noted. "Auth" is `context` (needs `getContext`), `public` or `token` (gateway token). Responses use the views of [contracts.md](contracts.md) §1.1; secrets are never returned.
 
 | Method | Path | Auth | Action | Body → response |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 | POST | `/skills/install` | context | `skill.*.manage` | `{ scope, repo, path?, ref? }` or `{ scope, url }` → `SkillView` |
 | POST | `/skills/upload` | context | `skill.*.manage` | multipart `scope`, `file` (zip) → `SkillView` |
 | GET | `/skills/:id` | context | `skill.read` | → `SkillView & { files: { path, size }[] }` |
-| GET | `/skills/:id/files/*path` | context | `skill.read` | → file bytes with a content type from the extension |
+| GET | `/skills/:id/files/*path` | context | `skill.read` | → file bytes, served as in [security.md](security.md) §3 |
 | PUT | `/skills/:id/files/*path` | context | `skill.*.manage` | raw bytes → 204; rewriting `SKILL.md` re-validates and updates name and description |
 | DELETE | `/skills/:id/files/*path` | context | `skill.*.manage` | → 204; `SKILL.md` cannot be deleted |
 | PATCH | `/skills/:id` | context | `skill.*.manage` | `{ enabled }` → `SkillView` |
@@ -39,8 +39,20 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 | DELETE | `/tokens/:id` | context | `token.manage` | → 204 |
 | POST | `/mcp` | token | – | MCP Streamable HTTP ([gateway.md](gateway.md)); `GET` and `DELETE` → 405 |
 
-`skill.*.manage` and `connection.*.manage` mean the org or personal action, chosen by the scope of the target. State-changing routes with `context` auth require `Content-Type: application/json` or `multipart/form-data` and reject cross-site requests whose `Origin` differs from `baseURL` (CSRF), except `/mcp`.
+`skill.*.manage` and `connection.*.manage` mean the org or personal action, chosen by the scope of the target.
+
+Routing: static segments win over parameters (`/skills/search` before `/skills/:id`). CSRF, content types and body limits follow [security.md](security.md) §3, which also defines how skill files are served.
 
 ## 2. Server API
 
 `caps.api` offers the same operations as functions for host server code, with an explicit context: `caps.api.connectors.list(ctx)`, `caps.api.connectors.create(ctx, input)`, `caps.api.skills.install(ctx, input)`, `caps.api.tokens.create(ctx, input)`, and so on, one per route above (except OAuth, CIMD and the gateway), plus `caps.api.purge(target)` ([integration.md](integration.md) §7), which takes no context. Route handlers are thin wrappers over these functions, so each module implements an operation once.
+
+Names, in route-table order (the module that owns each namespace is in brackets):
+
+- `catalog.list` [catalog]; `registry.search` [registry]
+- `connectors.list`, `connectors.create`, `connectors.get`, `connectors.update`, `connectors.delete`, `connectors.setClient`, `connectors.deleteClient` [connectors]; `connectors.setPolicy` [policy]
+- `connections.connect` [oauth]; `connections.tools`, `connections.update`, `connections.delete` [connections]
+- `skills.list`, `skills.create`, `skills.get`, `skills.readFile`, `skills.writeFile`, `skills.deleteFile`, `skills.update`, `skills.delete` [skills]; `skills.search`, `skills.install`, `skills.upload`, `skills.checkUpdate`, `skills.applyUpdate` [skill-sources]
+- `tokens.list`, `tokens.create`, `tokens.delete` [tokens]
+
+A namespace may span modules; each module contributes only its own keys ([contracts.md](contracts.md) §5).

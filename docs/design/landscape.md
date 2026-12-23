@@ -6,7 +6,7 @@ Read on 2026-12-23. Plugboard's position: no MIT-licensed, embeddable, multi-ten
 |---|---|---|---|
 | Kortix CompanyOS | Elastic 2.0 | Whole platform (sessions, sandboxes, channels, connectors) | Connectors are a part of the platform, mixed with Composio and OpenAPI. The license forbids offering it as a hosted service. Design reference only; never copy code. |
 | Metorial | FSL-1.1 (Apache after two years) | Standalone MCP gateway with identity layer and skills | Closest competitor, but a separate service with its own SSO and RBAC. FSL is not OSI open source. |
-| Executor | MIT | Standalone product with its own identity, database and UI | Packages are private and built on Effect/workerd. Four small files are worth vendoring ([security.md](security.md) §1). |
+| Executor | MIT | Standalone product with its own identity, database and UI | Packages are private and built on Effect/workerd. Three small files are worth vendoring ([security.md](security.md) §2). |
 | MCPHub, ContextForge, Obot, MCPJungle, ToolHive, MetaMCP | Apache/MIT/MPL | Self-hosted gateways | Separate services, mostly Go or Python, for companies controlling employees' MCP use, not for embedding in a product. |
 | TanStack `@tanstack/ai-mcp` | MIT | Runtime MCP client with browser OAuth and pluggable token storage | Handles one connection. No CIMD, `state` check, issuer-bound pre-registered clients or race-safe invalidation; no organizations, catalog, policy or UI. Plugboard uses it and contributes general fixes upstream ([decisions.md](decisions.md), D3). |
 | mcp-use, Mastra MCPClient, AI SDK MCP, Cloudflare Agents SDK | MIT/Apache | Client libraries | Manage connections, not multi-tenant custody. |
@@ -19,6 +19,6 @@ What Plugboard borrows:
 
 - From Coral: three-tier tool policy; tools of an unconnected personal connection stay listed and the call asks the user to connect.
 - From Open Connector: the tenant is fixed when an authorization starts and the callback cannot change it; later, a discovery-tool surface for gateways with many tools ([later.md](later.md) §1).
-- From Executor: SSRF helpers, the `WWW-Authenticate` parser and tool-name suggestions ([security.md](security.md) §1).
+- From Executor: SSRF helpers and tool-name suggestions ([security.md](security.md) §2).
 
 Main risk: TanStack AI moving into this layer. Answer: complement it (Plugboard owns organizations, catalog, policy, skill management and UI) and contribute general OAuth fixes upstream.

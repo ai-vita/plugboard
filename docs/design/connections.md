@@ -19,7 +19,7 @@ A connector's `sharing` (`shared`, `personal`, `both`) limits which scopes may e
 
 `pb_connector.tools` caches the connector's tool list: `{ tools: ToolDef[], fetchedAt }`. It is a listing cache, not schema pinning ([later.md](later.md) §1).
 
-- Every successful `tools/list` through any connection of the connector replaces it: after connect, in runtime discovery, in the gateway and in `GET /connectors/:id/tools?refresh=1`.
+- Every successful `tools/list` through any connection of the connector replaces it when the list differs from the cache (compared after sorting by name), so repeated listings do not rewrite the row: after connect, in runtime discovery, in the gateway and in `GET /connectors/:id/tools?refresh=1`.
 - It is read when the caller has no usable connection (§1 steps 3 and 4) and by the policy UI.
 - `GET /connectors/:id/tools` returns the cache with each tool's effective tier (§3). With `refresh=1`, it lists live through the caller's resolved connection first.
 
@@ -30,5 +30,7 @@ Each tool's tier is resolved by `resolveTier(policy, tool)`:
 1. `policy.tools[tool.name]` if set;
 2. else `policy.default` if set;
 3. else `allow` if `tool.annotations.readOnlyHint === true`, otherwise `ask`.
+
+Through the gateway, which cannot pause for approval, Ask relies on the client's own confirmation unless the admin hides Ask tools there ([gateway.md](gateway.md) §4).
 
 Admins set the policy with `PUT /connectors/:id/policy`. Unknown tool names in `policy.tools` are kept, so a tool that disappears and comes back keeps its tier. `readOnlyHint` is declared by the server, not verified; it only sets the default and an admin can override it.

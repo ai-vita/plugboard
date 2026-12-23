@@ -28,7 +28,7 @@ interface HeaderDecl {
 }
 
 interface CatalogEntry {
-  id: string;                         // ^[a-z0-9-]{1,24}$, unique; becomes the default connector slug
+  id: string;                         // matches the slug rule (§3), unique; becomes the default connector slug
   title: string;
   description: string;
   url: string;                        // https Streamable HTTP endpoint
@@ -54,11 +54,60 @@ Row types `Connector`, `Connection`, `Skill`, `SkillFileEntry` and `AccessToken`
 
 ```ts
 interface ConnectionSecrets {
-  tokens?: { access_token: string; refresh_token?: string; token_type: string; expires_in?: number; scope?: string; id_token?: string };
-  client?: { issuer: string; client_id: string; client_secret?: string; registered: "dcr" }; // DCR result for this connection
+  tokens?: StoredOAuthTokens;         // exactly what the MCP SDK passes to saveTokens (issuer-stamped)
+  client?: {                          // the OAuth client used at connect; runtime refreshes with exactly this one (auth.md §1.2)
+    kind: "preregistered" | "cimd" | "dcr";
+    issuer: string;
+    client_id: string;
+    client_secret?: string;           // DCR or pre-registered confidential client
+  };
   headers?: Record<string, string>;   // rendered header values (auth.md §2)
 }
 interface ConnectorClient { issuer: string; clientId: string; clientSecret?: string } // admin-entered pre-registered client
+
+type NewConnector = Omit<Connector, "id" | "createdAt" | "updatedAt">;   // likewise NewConnection, NewSkill, NewAccessToken
+type ResourceRef =
+  | { type: "connector"; id: string }
+  | { type: "connection"; connectorId: string; scope: ConnectionScope; ownerUserId: string | null }
+  | { type: "skill"; id: string; ownerUserId: string | null }
+  | { type: "token"; id: string; userId: string };
+type McpClient = import("@modelcontextprotocol/client").Client;
+```
+
+### 1.1 API views
+
+What the HTTP API and `caps.api` return. Secrets are never part of a view.
+
+```ts
+interface ConnectionView {
+  id: string;
+  scope: ConnectionScope;
+  status: ConnectionStatus;
+  authType: AuthType | null;
+  accountLabel: string | null;
+  expiresAt: string | null;           // ISO 8601
+  updatedAt: string;
+}
+interface ConnectorView {
+  id: string; slug: string; title: string; description: string | null; iconUrl: string | null;
+  source: "curated" | "registry" | "custom"; catalogId: string | null; url: string;
+  sharing: Sharing; enabled: boolean;
+  headers: HeaderDecl[] | null;       // declarations only, never values
+  policy: Policy;                     // members may read it
+  client: { issuer: string; clientId: string } | null;  // admins only; null for members
+  shared: ConnectionView | null;      // the organization's shared connection
+  personal: ConnectionView | null;    // the caller's personal connection
+  toolsFetchedAt: string | null;
+}
+interface RegistryResult {
+  name: string; title: string | null; description: string | null; url: string;
+  headers: HeaderDecl[] | null; repositoryUrl: string | null; verified: false;
+}
+interface SkillView {
+  id: string; scope: "org" | "personal"; name: string; description: string;
+  source: Skill["source"]; revision: number; sizeBytes: number; enabled: boolean; updatedAt: string;
+}
+interface TokenView { id: string; name: string; tokenPrefix: string; expiresAt: string | null; lastUsedAt: string | null; createdAt: string }
 ```
 
 ## 2. Errors
@@ -78,7 +127,9 @@ All errors are `PlugboardError` instances with a stable `code`. The HTTP handler
 | `client_registration_required` | 409 | no OAuth client identity is possible ([auth.md](auth.md) §1.2) | `{ issuer }` |
 | `auth_required` | 401 | a runtime call needs a connection the user has not made, or one that needs re-authorization | `AuthRequiredDetails` |
 | `upstream_error` | 502 | the MCP server or its authorization server failed | `{ status?, message }` |
-| `too_large` | 413 | skill or file size limit ([skills.md](skills.md) §6) | `{ limit }` |
+| `too_large` | 413 | request body, skill or file size limit ([skills.md](skills.md) §6) | `{ limit }` |
+
+The OAuth callback never answers with JSON: it redirects with `plugboard=error&code=<code>` ([auth.md](auth.md) §1.1). Its codes are `state_mismatch`, `context_mismatch`, `issuer_mismatch`, `forbidden`, `access_denied` (or any other `error` value the authorization server sends), and `upstream_error`.
 
 ```ts
 interface AuthRequiredDetails {
@@ -100,15 +151,15 @@ The name a model or gateway client sees is `exposedName(slug, serverToolName)`:
 1. Replace every character of the server tool name outside `[A-Za-z0-9_-]` with `_`.
 2. Join as `${slug}_${sanitized}`.
 3. If the result is longer than 64 characters, keep the first 57 characters and append `_` plus the first 6 hex characters of the SHA-256 of the unsanitized `${slug}/${serverToolName}`.
-4. If two tools of one runtime end with the same name, apply step 3's hash suffix to both.
+4. Names are computed once per runtime over all tools it offers ([runtime.md](runtime.md) §1). If two tools end with the same name, apply step 3's hash suffix to both.
 
 The runtime keeps a lookup table from exposed name to `{ connectorId, serverToolName }`. Code must never recover a tool by splitting an exposed name on `_`.
 
-Connector slugs match `^[a-z][a-z0-9-]{0,23}$` and are unique per organization. The default is the catalog id, or the title lowercased with other characters replaced by `-` and trimmed; on a clash, append `-2`, `-3`, ….
+Connector slugs match `^[a-z][a-z0-9-]{0,23}$` and are unique per organization. The default is the catalog id, or the title lowercased with runs of other characters replaced by one `-`, trimmed of `-`, prefixed with `c` if it does not start with a letter, and cut to 24 characters (`connector` if empty). On a clash, cut it so that `-2`, `-3`, … still fits in 24 characters and append the suffix.
 
 ## 4. Store interface
 
-The core talks to storage only through `Store`. `plugboard/drizzle` implements it; the contracts issue also ships an in-memory implementation for unit tests. All methods are scoped by `orgId` where the table has one, so a bug cannot read another organization's rows.
+The core talks to storage only through `Store`. `plugboard/drizzle` implements it; the contracts issue also ships an in-memory implementation for unit tests and `runStoreContractTests(makeStore)`, a reusable test suite that every implementation must pass. All methods are scoped by `orgId` where the table has one, so a bug cannot read another organization's rows.
 
 ```ts
 interface Store {
@@ -125,7 +176,7 @@ interface Store {
     get(orgId: string, id: string): Promise<Connection | null>;
     find(orgId: string, connectorId: string, ownerUserId: string | null): Promise<Connection | null>;
     upsertPending(row: NewConnection): Promise<Connection>;        // keeps an existing row's status and secrets
-    update(orgId: string, id: string, patch: Partial<Connection>, expectedVersion?: number): Promise<Connection | null>; // null = version mismatch; success increments version
+    update(orgId: string, id: string, patch: Partial<Connection>, expectedVersion?: number): Promise<Connection | null>; // null = version mismatch; success increments version; atomic in every implementation
     delete(orgId: string, id: string): Promise<void>;
   };
   skills: {
@@ -148,7 +199,7 @@ interface Store {
     touch(id: string, at: Date): Promise<void>;                    // last_used_at
     delete(orgId: string, userId: string, id: string): Promise<void>;
   };
-  purge(target: { orgId?: string; userId?: string }): Promise<{ skillIds: string[] }>; // returns deleted skill ids so SkillFiles can be purged
+  purge(target: { orgId?: string; userId?: string }): Promise<{ skills: SkillRef[] }>; // refs of deleted skills, so SkillFiles can be purged (integration.md §7)
   transaction<T>(fn: (store: Store) => Promise<T>): Promise<T>;
 }
 ```
@@ -160,6 +211,7 @@ The handler composes route modules so that parallel work never edits one router 
 ```ts
 interface Module {
   routes: Route[];
+  api?: Record<string, Record<string, (ctx: Context, input?: any) => Promise<unknown>>>; // merged into caps.api by namespace; a duplicate key throws
 }
 interface Route {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -169,7 +221,12 @@ interface Route {
 }
 ```
 
-`ModuleDeps` gives a module the resolved config, store, crypto, checked fetch, catalog and `authorize` helper. The full route list is in [http-api.md](http-api.md) §1; the contracts issue writes it as a typed table (method, path, auth, request and response zod schemas) that modules implement.
+`ModuleDeps` gives a module the resolved config, store, crypto, checked fetch, catalog and `authorize` helper. The full route list is in [http-api.md](http-api.md) §1; the contracts issue writes it as a typed table (method, path, auth, action, `caps.api` name, request and response zod schemas) that modules implement.
+
+To keep parallel issues out of each other's files, the contracts issue creates every file that several issues would otherwise create or edit:
+
+- One module file per feature under `src/core/modules/`, each exporting `{ routes: [] }`: `catalog.ts`, `registry.ts`, `connectors.ts`, `connections.ts`, `oauth.ts`, `policy.ts`, `skills.ts`, `skill-sources.ts`, `tokens.ts`, `gateway.ts`. The core imports all of them; an issue fills only its own module.
+- `src/core/crypto.ts` and `src/core/checked-fetch.ts` with their final signatures and bodies that throw "not implemented". The core wires them into `ModuleDeps`; their issues replace only the bodies.
 
 ## 6. Utility contracts
 

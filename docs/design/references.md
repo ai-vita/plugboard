@@ -21,6 +21,6 @@
 - **Kortix CompanyOS** (Elastic License 2.0): read for design only; never copy code or data.
 - **Open Connector** (modified Apache 2.0 since v1.9.5): read for design only. Code may be taken only from v1.9.4 or earlier (plain Apache 2.0), with its notice.
 - **Coral**: the core is Apache 2.0; never copy from its `ee/` directory (commercial).
-- **Executor** (MIT): the files listed in [security.md](security.md) §1 may be vendored with the MIT notice; nothing else is copied.
+- **Executor** (MIT): the files listed in [security.md](security.md) §2 may be vendored with the MIT notice; nothing else is copied.
 - **LibreChat** (MIT): may be read and adapted with notice.
 - Vendored or adapted code is listed in `THIRD_PARTY_NOTICES.md`.

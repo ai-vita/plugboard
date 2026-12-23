@@ -30,7 +30,7 @@ A real sign-in to each vendor is a manual owner check ([testing.md](testing.md) 
 - Map `remotes[].headers` (KeyValueInput) to `HeaderDecl[]` field by field.
 - Return `{ items: RegistryResult[], nextCursor }`, where a result has `name`, `title`, `description`, `url`, `headers`, `repositoryUrl` and `verified: false`.
 
-Results are not cached. Installing one creates a connector with `source: "registry"`.
+Results are not cached. Installing one creates a connector with `source: "registry"` (`POST /connectors { registry }`, owned by the connectors module). With `config.registry.enabled: false`, the search route answers 404 and the UI hides search.
 
 ## 2. Installing a connector and detecting auth
 
@@ -38,9 +38,9 @@ An admin installs a connector from a curated entry, a registry result or a custo
 
 The auth type is detected when someone connects ([auth.md](auth.md) §1.1), not ahead of time:
 
-1. Send MCP `initialize` with no credentials through the checked fetch. 200 → `auth_type = none`, the connection is active.
-2. 401 and the connector declares `headers` → API-key headers ([auth.md](auth.md) §2).
-3. 401 otherwise → OAuth ([auth.md](auth.md) §1).
-4. Any other status or a network failure → `upstream_error`.
+1. `Client.connect` with no credentials through the checked fetch (the SDK sends `initialize` or `server/discover`, depending on the protocol version it negotiates). Success → `auth_type = none`, the connection is active.
+2. A 401 (the SDK raises `UnauthorizedError`) and the connector declares `headers` → API-key headers ([auth.md](auth.md) §2).
+3. A 401 otherwise → OAuth ([auth.md](auth.md) §1).
+4. Any other failure → `upstream_error`.
 
 Detection uses the core helper `connectUpstream`, the one place that builds an MCP SDK `Client` for a connector (used again by tool listing and the gateway).

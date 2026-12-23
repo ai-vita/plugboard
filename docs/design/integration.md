@@ -42,7 +42,7 @@ export const { GET, POST, PUT, PATCH, DELETE } = caps.handlers;
 
 // the agent
 import { plugboardPlugin } from "plugboard/tanstack-ai";
-harness({ plugins: () => [plugboardPlugin(caps)] /* … */ });
+defineHarness({ plugins: () => [plugboardPlugin(caps)] /* … */ });
 ```
 
 The gateway is served by the same handler at `${baseURL}/api/plugboard/mcp` ([gateway.md](gateway.md)).
@@ -68,9 +68,9 @@ interface PlugboardConfig {
   connectionModes?: { shared?: boolean; personal?: boolean };  // default both true; Vita sets personal: false
   registry?: { enabled?: boolean; url?: string };              // default enabled, https://registry.modelcontextprotocol.io
   skillFiles?: SkillFiles;            // default: database implementation (skills.md §4)
-  github?: { token?: string };        // optional, raises GitHub API limits for skill installs
+  github?: { token?: string; apiUrl?: string; codeloadUrl?: string }; // token raises GitHub API limits; URLs default to https://api.github.com and https://codeload.github.com (tests point them at fixtures)
   onToolCall?(event: ToolCallEvent): void | Promise<void>;     // runtime.md §4
-  dangerouslyAllowPrivateNetwork?: boolean; // tests only; plugboard() throws if true and NODE_ENV === "production" (security.md §1)
+  dangerouslyAllowPrivateNetwork?: boolean; // tests only; plugboard() throws if true while NODE_ENV === "production", unless PLUGBOARD_E2E === "1" (security.md §4)
 }
 ```
 
@@ -130,7 +130,7 @@ Plugboard's tables have no foreign keys to host tables, so the host must call pu
 | `caps.api.purge({ userId })` | everything owned by the user in every organization: personal connections, personal skills and their files, access tokens |
 | `caps.api.purge({ orgId, userId })` | the same, limited to one organization (a member leaves an organization) |
 
-Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, then deletes the files of the deleted skills through `SkillFiles` ([skills.md](skills.md) §4), so a host's own file storage is purged too.
+Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, which returns a `SkillRef` for every deleted skill, then calls `SkillFiles.delete(ref)` for each ([skills.md](skills.md) §4), so a host's own file storage is purged too.
 
 ## 8. Deployment
 

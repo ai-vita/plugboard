@@ -2,11 +2,11 @@
 
 ## 1. Format and validation
 
-[Agent Skills](https://agentskills.io/specification): a directory with `SKILL.md` (YAML frontmatter plus Markdown) and optional `references/`, `assets/`, `scripts/`. Frontmatter rules (the same as Vita's `@vita/skills`):
+[Agent Skills](https://agentskills.io/specification): a directory with `SKILL.md` (YAML frontmatter plus Markdown) and optional `references/`, `assets/`, `scripts/`. Frontmatter rules, following the spec:
 
 | Field | Rule |
 |---|---|
-| `name` | required, 1–64 characters, `^[a-zA-Z0-9-]+$` |
+| `name` | required, 1–64 characters, `^[a-z0-9]+(-[a-z0-9]+)*$` (lowercase letters, digits and single inner hyphens, as in the Agent Skills spec and `@tanstack/ai-skills`) |
 | `description` | required, 1–1024 characters |
 | `license` | optional string |
 | `compatibility` | optional string, at most 500 characters |
@@ -24,9 +24,9 @@ Unknown fields fail validation. `name` and `description` are copied to `pb_skill
 
 ## 3. Sources
 
-- **GitHub:** input `owner/repo` with optional `path` and `ref`, or a URL `https://github.com/<owner>/<repo>/tree/<ref>/<path>`.
-  1. Resolve `ref` (default: the default branch) to a commit with one request: `GET https://api.github.com/repos/<owner>/<repo>/commits/<ref>` with `Accept: application/vnd.github.sha`, adding `config.github.token` when set.
-  2. Download one tarball: `https://codeload.github.com/<owner>/<repo>/tar.gz/<commit>`. Do not call the contents API per file: anonymous calls are limited to 60 per hour per server.
+- **GitHub:** input `{ repo: "owner/name", path?, ref? }`, where owner and name match `^[A-Za-z0-9_.-]{1,100}$`, or `{ url }` with `https://github.com/<owner>/<name>[/tree/<ref>[/<path>]]`. In the URL form the ref is the first segment after `tree/`, so refs that contain `/` need the `repo`/`ref`/`path` form.
+  1. Resolve `ref` (default: the default branch) to a commit with one request: `GET ${github.apiUrl}/repos/<owner>/<name>/commits/<ref>` with `Accept: application/vnd.github.sha`, adding `config.github.token` when set.
+  2. Download one tarball: `${github.codeloadUrl}/<owner>/<name>/tar.gz/<commit>`. Do not call the contents API per file: anonymous calls are limited to 60 per hour per server.
   3. Stream-extract with the limits of §6, strip the top-level directory, keep only entries under `path`, and require `SKILL.md` at the root of `path`.
   4. Store `source = { type: "github", repo, path, ref, commit }`.
 - **Search:** skills.sh is used for search only (`GET /skills/search?q=`); a result is installed through GitHub. The implementer must confirm skills.sh's public search endpoint and its response shape first; if there is none, drop search and say so in the PR.
@@ -63,4 +63,4 @@ For a GitHub skill, `GET /skills/:id/update` resolves the stored `ref` to its cu
 
 ## 7. Runtime
 
-`skillSource(caps, { orgId, userId })` builds an `@tanstack/ai-skills` `SkillSource`: enabled organization skills plus the user's enabled personal skills, merged with `aggregate` and `dedupe` so a personal skill overrides an organization skill of the same name. File contents are read lazily through `SkillFiles` when the model loads a skill. The harness plugin builds it per turn ([runtime.md](runtime.md) §2).
+`skillSource(caps, { orgId, userId })` builds an `@tanstack/ai-skills` `SkillSource` (`list`, `load`, `listResources`, `readResource`): enabled organization skills plus the user's enabled personal skills, merged with `aggregate` and `dedupe` (personal source first, so a personal skill overrides an organization skill of the same name). `list` reads `pb_skill` only; `load` and resources read file contents through `SkillFiles` when the model loads a skill. Scripts are not offered in v1. The harness plugin builds it per turn ([runtime.md](runtime.md) §2).
