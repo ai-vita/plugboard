@@ -457,6 +457,29 @@ describe("redact", () => {
     expect(redact("https://mcp.example.com/mcp")).toBe("https://mcp.example.com/mcp");
   });
 
+  test.each([
+    ["https:user:pw@evil.example/p?token=x", "https://evil.example/p"],
+    ["https:/user:pw@evil.example/?token=x", "https://evil.example/"],
+    ["https:\\\\user:pw@evil.example/?token=x", "https://evil.example/"],
+  ])("strips secrets from %s, a spelling without //", (url, expected) => {
+    expect(redact(url)).toBe(expected);
+  });
+
+  test("strips secrets from a URL it cannot parse", () => {
+    const redacted = redact("https://user:pw@exa mple.com/?token=x");
+    expect(redacted).not.toContain("pw");
+    expect(redacted).not.toContain("token");
+  });
+
+  test("a refused URL in such a spelling is redacted in the error", () => {
+    try {
+      assertAllowedUrl("https:user:pw@evil.example/p?token=x", strict);
+      expect.unreachable();
+    } catch (error) {
+      expect(isPlugboardError(error) && error.details).toEqual({ url: "https://evil.example/p" });
+    }
+  });
+
   test("strips the query of a relative URL", () => {
     expect(redact("/oauth/callback?code=abc&state=def")).toBe("/oauth/callback");
   });

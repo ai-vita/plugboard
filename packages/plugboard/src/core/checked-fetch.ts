@@ -185,9 +185,19 @@ export function validateReturnTo(path: string): string {
 
 /** Removes query parameters and userinfo, for logs and errors (auth.md §3.1). */
 export function redact(url: string): string {
-  const redacted = withoutUrlSecrets(url);
-  // Not an absolute URL (Executor only rewrites `scheme://` text): drop anything after ? or #.
-  return redacted === url && URL.parse(url) === null ? url.replace(/[?#].*$/su, "") : redacted;
+  // Parse first: WHATWG accepts spellings without "//" (`https:user:pw@host`), which Executor's
+  // text scan, written for free text, does not see.
+  const parsed = URL.parse(url);
+  if (parsed !== null) {
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.href;
+  }
+  return withoutUrlSecrets(url)
+    .replace(/[?#].*$/su, "")
+    .replace(/^([a-z][a-z0-9+.-]*:[/\\]*)[^/\\]*@/iu, "$1");
 }
 
 function createAgent(options: CheckedFetchOptions, resolve?: AddressLookup): Agent {
