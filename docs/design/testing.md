@@ -6,7 +6,7 @@ Vitest. The core is tested against the in-memory store; the Drizzle store agains
 
 ## 2. Fixtures
 
-A private workspace package, `@plugboard/fixtures`, provides local servers for tests and E2E:
+A private workspace package, `@ai-vita/plugboard-fixtures`, provides local servers for tests and E2E:
 
 - `startMcpServer({ auth: "none" | "headers" | "oauth", tools?, headerName?, expectedHeader?, authServer? })`: MCP SDK v2 server over Streamable HTTP with tools that have and lack `readOnlyHint`, a tool whose name has characters outside `[A-Za-z0-9_-]`, and a tool that echoes its input.
 - `startAuthServer({ cimd?: boolean, dcr?: boolean, preregistered?: { clientId, clientSecret }[], rotateRefreshTokens?: boolean, accessTokenTtl?, padMetadataBytes? })`: protected-resource and authorization-server metadata, PKCE, an authorization endpoint that approves at once (or via a test hook), token endpoint, single-use rotating refresh tokens with `invalid_grant` on reuse, CIMD document fetching and validation, with a `fetchClientDocument` hook so tests can use an https `baseURL` without TLS, and DCR.
