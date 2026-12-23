@@ -10,8 +10,9 @@ External clients such as Claude Code and Cursor get one URL with every connector
 - Authentication (v1): `Authorization: Bearer pbat_…`, a personal access token.
   - Format: `pbat_` + 32 random bytes in base64url. Shown once at creation.
   - Stored as SHA-256 hex in `pb_access_token.token_hash`; lookup by hash.
-  - Missing, unknown or expired → 401 with `WWW-Authenticate: Bearer`.
-  - `last_used_at` is updated at most once a minute per token.
+  - The scheme is case-insensitive; a bearer value without the `pbat_` format is not looked up as a personal access token.
+  - Missing, unknown or expired → 401 with `WWW-Authenticate: Bearer`. `resolveGatewayContext` returns null for these, and the route answers `gatewayUnauthorized()` (both in `src/core/gateway-context.ts`).
+  - `last_used_at` is updated at most once a minute per token: a request writes it only when both the stored value and this process's last write for that token are at least a minute old, so concurrent requests in one process write it once. Processes that share a store may each write once in the same minute.
   - The context is `{ orgId, userId }` from the token row. The role does not matter here: the gateway only uses connections.
 - Members create, list and delete their own tokens (`/tokens` routes, [http-api.md](http-api.md) §1).
 

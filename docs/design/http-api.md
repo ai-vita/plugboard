@@ -34,9 +34,9 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 | DELETE | `/skills/:id` | context | `skill.*.manage` | → 204 |
 | GET | `/skills/:id/update` | context | `skill.read` | → `{ current, latest, updateAvailable }` ([skills.md](skills.md) §5) |
 | POST | `/skills/:id/update` | context | `skill.*.manage` | → `SkillView` |
-| GET | `/tokens` | context | `token.manage` | → `{ items: { id, name, tokenPrefix, expiresAt, lastUsedAt, createdAt }[] }` |
+| GET | `/tokens` | context | `token.manage` | → `{ items: { id, name, tokenPrefix, expiresAt, lastUsedAt, createdAt }[] }` (the caller's own, newest first; expired tokens stay listed until deleted) |
 | POST | `/tokens` | context | `token.manage` | `{ name, expiresInDays? }` → `{ token, ...item }` (token shown once) |
-| DELETE | `/tokens/:id` | context | `token.manage` | → 204 |
+| DELETE | `/tokens/:id` | context | `token.manage` | → 204; another user's token is 404 |
 | POST | `/mcp` | token | – | MCP Streamable HTTP ([gateway.md](gateway.md)); `GET` and `DELETE` → 405 |
 
 `skill.*.manage` and `connection.*.manage` mean the org or personal action, chosen by the scope of the target.
