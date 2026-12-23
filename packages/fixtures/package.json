@@ -1,0 +1,28 @@
+{
+  "name": "@ai-vita/plugboard-fixtures",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local MCP, OAuth, GitHub and registry servers for Plugboard tests (testing.md §2)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22.19.0",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.10"
+  }
+}
