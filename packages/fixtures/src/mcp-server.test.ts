@@ -83,10 +83,13 @@ describe("startMcpServer", () => {
     const unauthenticated = await fetch(fixture.mcpUrl, { method: "POST", body: "{}" });
     expect(unauthenticated.status).toBe(401);
     expect(unauthenticated.headers.get("www-authenticate")).toBeNull();
-    await expect(connect(fixture.mcpUrl)).rejects.toThrow();
+    // Without an auth provider the SDK v2 client raises SdkHttpError with the status, not
+    // UnauthorizedError.
+    const status401 = expect.objectContaining({ data: expect.objectContaining({ status: 401 }) });
+    await expect(connect(fixture.mcpUrl)).rejects.toEqual(status401);
     await expect(
       connect(fixture.mcpUrl, { requestInit: { headers: { Authorization: "Bearer wrong" } } }),
-    ).rejects.toThrow();
+    ).rejects.toEqual(status401);
 
     const c = await connect(fixture.mcpUrl, {
       requestInit: { headers: { Authorization: "Bearer sk-test" } },
@@ -163,7 +166,9 @@ describe("startMcpServer", () => {
         code_verifier: provider.codeVerifier(),
       }),
     });
+    expect(tokenResponse.status).toBe(200);
     const { access_token } = (await tokenResponse.json()) as { access_token: string };
+    expect(access_token).toMatch(/^at_/);
     const refused = await fetch(fixture.mcpUrl, {
       method: "POST",
       headers: { authorization: `Bearer ${access_token}` },
