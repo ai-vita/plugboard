@@ -59,3 +59,18 @@ The auth type is detected when someone connects ([auth.md](auth.md) §1.1), not 
 4. Any other failure → `upstream_error`.
 
 Detection uses the core helper `connectUpstream`, the one place that builds an MCP SDK `Client` for a connector (used again by tool listing and the gateway).
+
+### 2.1 Connector rows
+
+The connectors module (`src/core/modules/connectors.ts`) implements `POST`, `GET`, `PATCH` and `DELETE /connectors` and the client routes. What it stores and returns:
+
+- **From a catalog id:** the entry of `deps.catalog` with that id (a disabled or unknown id is `validation` with an `unknown_catalog_id` issue): its title, description, icon, URL, headers and suggested `sharing`, `catalogId` set, `source: "curated"`.
+- **From a registry result:** the result as the admin's client sent it, `source: "registry"`, `catalogId` and `iconUrl` null. The title is the result's `title`, or its `name` when the title is empty, cut to 255 characters. With `config.registry.enabled: false` this is `validation` (`registry_disabled`).
+- **From a custom URL:** the given title, slug, headers and sharing, `source: "custom"`, no description.
+- **URL policy:** every URL, whatever its source, must pass `assertAllowedUrl` (https, no userinfo, no private or loopback host name or address; [security.md](security.md) §1) before anything is stored; otherwise `blocked_url`. Host names are not resolved at install: the checked fetch checks the resolved address when someone connects. The stored URL is the parsed URL's `href`. URLs may carry a query, which members can read in the view, so a secret belongs in declared headers, not in the URL.
+- **Slug:** an explicit slug is used as given; a taken one is `conflict { field: "slug" }`, never renamed. Without one, `defaultSlug` and `uniqueSlug` ([contracts.md](contracts.md) §3) pick a free one, and a concurrent install that takes it first makes the module pick again (up to 5 times).
+- **Sharing:** an explicit `sharing` (custom create or `PATCH`) must leave a scope that `config.connectionModes` allows (`shared` needs the shared mode, `personal` the personal mode, `both` either), else `validation` (`sharing_not_allowed`). A suggested one (a catalog entry's, else `both`) that the host does not allow falls back to the scope it allows, so every curated entry stays installable. Changing `sharing` keeps existing connections; resolution ignores a scope the connector no longer allows ([connections.md](connections.md) §1), and its owner can still disconnect it.
+- **Views:** `GET /connectors` lists in install order (`created_at`, then slug). Each view has the shared connection and the caller's own personal connection, never another member's. `client` (issuer and client id, never the secret) is shown only to a caller for whom `connector.manage` is allowed; members get `null`. Header declarations are shown to members, so a `value` template must not hold a secret.
+- **Update:** `PATCH` changes only the fields it is given; `url`, `source` and `catalogId` cannot change (reinstall instead). Changing `headers` does not re-render stored header values; members enter values again when they reconnect.
+- **Delete:** `DELETE /connectors/:id` deletes the row and, in the same store call, its connections and their secrets. A missing connector, or one in another organization, is `not_found` for every route here.
+- **Client:** `PUT /connectors/:id/client` replaces the pre-registered client, encrypted with AAD `connector-client:<id>` ([auth.md](auth.md) §3.1); `DELETE` sets it to null. Neither touches existing connections, which keep the client they connected with ([auth.md](auth.md) §1.2).
