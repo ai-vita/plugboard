@@ -4,5 +4,5 @@ Plugboard includes code vendored from the projects below. Each vendored file kee
 
 | Path | Source | License |
 |---|---|---|
-
-None yet.
+| `packages/plugboard/src/vendor/executor/safe-dns.ts` | [Executor](https://github.com/UsefulSoftwareCo/executor) `packages/utils/src/safe-dns.ts` at `ae95dcc` | MIT, © 2026 Rhys Sullivan ([notice](packages/plugboard/src/vendor/executor/LICENSE)) |
+| `packages/plugboard/src/vendor/executor/url-policy.ts` | [Executor](https://github.com/UsefulSoftwareCo/executor) `packages/utils/src/url-policy.ts` at `ae95dcc` (pure functions only) | MIT, © 2026 Rhys Sullivan ([notice](packages/plugboard/src/vendor/executor/LICENSE)) |

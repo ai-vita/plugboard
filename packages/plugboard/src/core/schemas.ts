@@ -225,7 +225,13 @@ export const setClientBody = z.strictObject({
   clientSecret: z.string().min(1).optional(),
 });
 
-export const toolsQuery = z.object({ refresh: z.enum(["0", "1"]).optional() });
+/** `?refresh=1` becomes `refresh: true`, the `caps.api.connections.tools` input. */
+export const toolsQuery = z.object({
+  refresh: z
+    .enum(["0", "1"])
+    .optional()
+    .transform((v) => v === "1"),
+});
 export const toolsOutput = z.object({
   tools: z.array(z.intersection(toolDefSchema, z.object({ tier: tierSchema }))),
   fetchedAt: isoDate.nullable(),
