@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import curatedEntries from "./catalog.json" with { type: "json" };
 import { loadCatalog, mergeCatalog, parseCurated, searchCatalog } from "./catalog.ts";
-import type { ResolvedConfig } from "./config.ts";
+import type { PlugboardConfig, ResolvedConfig } from "./config.ts";
+import { createMemoryStore } from "./memory-store.ts";
+import { plugboard } from "./plugboard.ts";
 import { PlugboardConfigError } from "./resolve-config.ts";
 import type { CatalogEntry } from "./types.ts";
 
@@ -196,5 +198,20 @@ describe("searchCatalog", () => {
 
   test("does not match the URL", () => {
     expect(ids("example")).toEqual([]);
+  });
+});
+
+describe("plugboard()", () => {
+  const config = (catalog: PlugboardConfig["catalog"]): PlugboardConfig => ({
+    baseURL: "https://app.example.com",
+    secret: "s".repeat(32),
+    store: createMemoryStore(),
+    getContext: async () => null,
+    catalog,
+  });
+
+  test("an invalid config.catalog fails at startup", () => {
+    // catalog.json may be empty, so the clash is between two added entries.
+    expect(() => plugboard(config({ add: [gamma, gamma] }))).toThrow(PlugboardConfigError);
   });
 });
