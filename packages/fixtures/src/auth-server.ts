@@ -30,6 +30,11 @@ export type AuthorizeHook = (
   request: AuthorizeRequest,
 ) => AuthorizeDecision | Promise<AuthorizeDecision>;
 
+export type TokenRequestHook = (request: {
+  grantType: string;
+  params: URLSearchParams;
+}) => void | Promise<void>;
+
 export interface AuthServerOptions {
   /** Advertise and accept client ID metadata documents. Default true. */
   cimd?: boolean;
@@ -38,6 +43,18 @@ export interface AuthServerOptions {
   preregistered?: PreregisteredClient[];
   /** Issue a new refresh token on every refresh and refuse the old one. Default true. */
   rotateRefreshTokens?: boolean;
+  /**
+   * When a rotated refresh token is reused, also revoke every token issued from the same
+   * authorization (RFC 9700 §4.14.2), as many real servers do. Default false.
+   */
+  revokeFamilyOnReuse?: boolean;
+  /** Include a refresh token in token responses. Default true. */
+  issueRefreshTokens?: boolean;
+  /**
+   * Send `iss` in authorization responses and advertise it (RFC 9207). Default true; turn off to
+   * test servers that do not implement RFC 9207.
+   */
+  issParameter?: boolean;
   /** Access token lifetime in seconds. Default 3600. */
   accessTokenTtl?: number;
   /**
@@ -49,6 +66,11 @@ export interface AuthServerOptions {
   padMetadataBytes?: number;
   /** Decides each authorization request. Default: approve. Can be replaced later on the handle. */
   onAuthorize?: AuthorizeHook;
+  /**
+   * Awaited at the start of every token request, before the grant is checked, so a test can hold
+   * one request (for example a refresh) while another runs. Can be replaced later on the handle.
+   */
+  onTokenRequest?: TokenRequestHook;
   /** Extra fields merged into every token response, e.g. `{ workspace_name: "Acme" }`. */
   extraTokenFields?: Record<string, unknown>;
 }
@@ -76,6 +98,7 @@ export interface AuthServer {
   /** Checks access tokens for a resource server (used by `startMcpServer`). */
   verifier: OAuthTokenVerifier;
   onAuthorize: AuthorizeHook;
+  onTokenRequest: TokenRequestHook | undefined;
   /** Clients registered through DCR or seen through CIMD, plus the pre-registered ones. */
   clients: Map<string, RegisteredClient>;
   tokenRequests: TokenRequestRecord[];
@@ -96,6 +119,7 @@ interface CodeGrant {
 }
 
 interface AccessGrant {
+  family: string;
   clientId: string;
   scope: string | undefined;
   resource: string | undefined;
@@ -103,19 +127,30 @@ interface AccessGrant {
 }
 
 interface RefreshGrant {
+  family: string;
   clientId: string;
   scope: string | undefined;
   resource: string | undefined;
   used: boolean;
 }
 
+// Plain fields, not constructor parameter properties, so Node's type stripping can load this file.
 class OAuthFailure extends Error {
+  readonly error: string;
+  readonly description: string;
+  readonly status: number;
+  readonly headers: Record<string, string>;
   constructor(
-    readonly error: string,
-    readonly description: string,
-    readonly status = 400,
+    error: string,
+    description: string,
+    status = 400,
+    headers: Record<string, string> = {},
   ) {
     super(description);
+    this.error = error;
+    this.description = description;
+    this.status = status;
+    this.headers = headers;
   }
 }
 
@@ -138,14 +173,27 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
+/** An https URL with a path and no fragment, query, credentials or dot segments (CIMD draft). */
 function isCimdClientId(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && url.pathname !== "/";
+    const rawPath = value.slice(value.indexOf("/", "https://".length)).split(/[?#]/)[0] ?? "";
+    return (
+      url.protocol === "https:" &&
+      url.pathname !== "/" &&
+      !value.includes("#") &&
+      !value.includes("?") &&
+      !url.username &&
+      !url.password &&
+      !/(^|\/)\.\.?(\/|$)/.test(rawPath)
+    );
   } catch {
     return false;
   }
 }
+
+const PKCE_CHALLENGE = /^[A-Za-z0-9_-]{43}$/; // base64url of a SHA-256 digest
+const PKCE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/; // RFC 7636 §4.1
 
 async function defaultFetchClientDocument(url: string): Promise<unknown> {
   const response = await fetch(url, { headers: { accept: "application/json" }, redirect: "error" });
@@ -157,6 +205,9 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
   const cimd = options.cimd ?? true;
   const dcr = options.dcr ?? true;
   const rotate = options.rotateRefreshTokens ?? true;
+  const revokeFamily = options.revokeFamilyOnReuse ?? false;
+  const issueRefresh = options.issueRefreshTokens ?? true;
+  const issParameter = options.issParameter ?? true;
   const ttl = options.accessTokenTtl ?? 3600;
   const fetchClientDocument = options.fetchClientDocument ?? defaultFetchClientDocument;
 
@@ -208,39 +259,68 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
     let clientId = body.get("client_id") ?? undefined;
     let secret = body.get("client_secret") ?? undefined;
     const header = request.headers.get("authorization");
-    if (header?.toLowerCase().startsWith("basic ")) {
+    const usedBasic = header?.toLowerCase().startsWith("basic ") ?? false;
+    // RFC 6749 §5.2: a client that tried the Authorization header gets a Basic challenge.
+    const fail = (description: string) =>
+      new OAuthFailure(
+        "invalid_client",
+        description,
+        401,
+        usedBasic ? { "www-authenticate": 'Basic realm="fixture"' } : {},
+      );
+    if (usedBasic && header) {
+      if (secret !== undefined) {
+        throw new OAuthFailure("invalid_request", "Use one client authentication method");
+      }
       const decoded = Buffer.from(header.slice(6), "base64").toString("utf8");
       const colon = decoded.indexOf(":");
-      clientId = decodeURIComponent(decoded.slice(0, colon));
-      secret = decodeURIComponent(decoded.slice(colon + 1));
+      if (colon < 0) throw fail("Malformed Basic credentials");
+      // RFC 6749 §2.3.1: both parts are form-urlencoded.
+      const formDecode = (v: string) => decodeURIComponent(v.replace(/\+/g, " "));
+      try {
+        const basicId = formDecode(decoded.slice(0, colon));
+        if (clientId !== undefined && clientId !== basicId) throw fail("client_id differs");
+        clientId = basicId;
+        secret = formDecode(decoded.slice(colon + 1));
+      } catch (error) {
+        if (error instanceof OAuthFailure) throw error;
+        throw fail("Malformed Basic credentials");
+      }
     }
-    if (!clientId) throw new OAuthFailure("invalid_client", "Missing client_id", 401);
+    if (!clientId) throw fail("Missing client_id");
     const client = clients.get(clientId);
-    if (!client) throw new OAuthFailure("invalid_client", "Unknown client", 401);
+    if (!client) throw fail("Unknown client");
     if (client.clientSecret !== undefined && !(secret && safeEqual(secret, client.clientSecret))) {
-      throw new OAuthFailure("invalid_client", "Client authentication failed", 401);
+      throw fail("Client authentication failed");
     }
     return client;
   }
 
   function issueTokens(
+    family: string,
     clientId: string,
     scope: string | undefined,
     resource: string | undefined,
     refreshToken?: string,
   ) {
     const accessToken = randomToken("at");
-    accessTokens.set(accessToken, { clientId, scope, resource, expiresAt: nowSeconds() + ttl });
+    accessTokens.set(accessToken, {
+      family,
+      clientId,
+      scope,
+      resource,
+      expiresAt: nowSeconds() + ttl,
+    });
     let refresh = refreshToken;
-    if (!refresh) {
+    if (!refresh && issueRefresh) {
       refresh = randomToken("rt");
-      refreshTokens.set(refresh, { clientId, scope, resource, used: false });
+      refreshTokens.set(refresh, { family, clientId, scope, resource, used: false });
     }
     return json({
       access_token: accessToken,
       token_type: "Bearer",
       expires_in: ttl,
-      refresh_token: refresh,
+      ...(refresh ? { refresh_token: refresh } : {}),
       ...(scope ? { scope } : {}),
       ...options.extraTokenFields,
     });
@@ -272,7 +352,7 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
       const target = new URL(redirectUri);
       for (const [k, v] of Object.entries(params)) target.searchParams.set(k, v);
       if (state !== undefined) target.searchParams.set("state", state);
-      target.searchParams.set("iss", issuer);
+      if (issParameter) target.searchParams.set("iss", issuer);
       return new Response(null, { status: 302, headers: { location: target.href } });
     };
     if (q.get("response_type") !== "code") {
@@ -282,7 +362,11 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
       });
     }
     const codeChallenge = q.get("code_challenge");
-    if (!codeChallenge || q.get("code_challenge_method") !== "S256") {
+    if (
+      !codeChallenge ||
+      !PKCE_CHALLENGE.test(codeChallenge) ||
+      q.get("code_challenge_method") !== "S256"
+    ) {
       return back({ error: "invalid_request", error_description: "PKCE with S256 is required" });
     }
     const scope = q.get("scope") ?? undefined;
@@ -311,6 +395,7 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
     const grantType = body.get("grant_type") ?? "";
     const record: TokenRequestRecord = { grantType, clientId: undefined, error: undefined };
     tokenRequests.push(record);
+    await handle?.onTokenRequest?.({ grantType, params: body });
     try {
       const client = authenticateClient(request, body);
       record.clientId = client.clientId;
@@ -324,7 +409,8 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
         if (body.get("redirect_uri") !== grant.redirectUri) {
           throw new OAuthFailure("invalid_grant", "redirect_uri does not match");
         }
-        if (s256(body.get("code_verifier") ?? "") !== grant.codeChallenge) {
+        const codeVerifier = body.get("code_verifier") ?? "";
+        if (!PKCE_VERIFIER.test(codeVerifier) || s256(codeVerifier) !== grant.codeChallenge) {
           throw new OAuthFailure("invalid_grant", "PKCE verification failed");
         }
         const resource = body.get("resource") ?? grant.resource;
@@ -334,11 +420,16 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
             "resource does not match the authorization request",
           );
         }
-        return issueTokens(client.clientId, grant.scope, resource ?? undefined);
+        return issueTokens(randomToken("fam"), client.clientId, grant.scope, resource ?? undefined);
       }
       if (grantType === "refresh_token") {
         const token = body.get("refresh_token") ?? "";
         const grant = refreshTokens.get(token);
+        if (grant?.used && revokeFamily) {
+          for (const [k, g] of accessTokens) if (g.family === grant.family) accessTokens.delete(k);
+          for (const [k, g] of refreshTokens)
+            if (g.family === grant.family) refreshTokens.delete(k);
+        }
         if (!grant || grant.used || grant.clientId !== client.clientId) {
           throw new OAuthFailure("invalid_grant", "Unknown, revoked or already used refresh token");
         }
@@ -348,6 +439,7 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
         }
         if (rotate) grant.used = true;
         return issueTokens(
+          grant.family,
           client.clientId,
           grant.scope,
           grant.resource,
@@ -358,7 +450,11 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
     } catch (error) {
       if (!(error instanceof OAuthFailure)) throw error;
       record.error = error.error;
-      return json({ error: error.error, error_description: error.description }, error.status);
+      return json(
+        { error: error.error, error_description: error.description },
+        error.status,
+        error.headers,
+      );
     }
   }
 
@@ -429,7 +525,7 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
-    authorization_response_iss_parameter_supported: true,
+    authorization_response_iss_parameter_supported: issParameter,
     client_id_metadata_document_supported: cimd,
     ...(options.padMetadataBytes ? { x_padding: "x".repeat(options.padMetadataBytes) } : {}),
   };
@@ -456,6 +552,7 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
     metadata,
     verifier,
     onAuthorize: options.onAuthorize ?? (() => true),
+    onTokenRequest: options.onTokenRequest,
     clients,
     tokenRequests,
     expireAccessTokens() {
@@ -489,8 +586,10 @@ function validateClientDocument(clientId: string, doc: unknown): RegisteredClien
   if ("client_secret" in d || "client_secret_expires_at" in d)
     fail("must not contain a client secret");
   const method = d.token_endpoint_auth_method;
-  if (method !== undefined && method !== "none" && method !== "private_key_jwt") {
-    fail("token_endpoint_auth_method must not use a shared secret");
+  // private_key_jwt is valid for CIMD, but this fixture checks no assertions, so it would let
+  // such a client authenticate with nothing.
+  if (method !== undefined && method !== "none") {
+    fail("token_endpoint_auth_method must be none (the fixture supports public CIMD clients)");
   }
   return {
     clientId,

@@ -8,6 +8,7 @@ export type {
   AuthServerOptions,
   PreregisteredClient,
   RegisteredClient,
+  TokenRequestHook,
   TokenRequestRecord,
 } from "./auth-server.ts";
 export { followAuthorization, startAuthServer } from "./auth-server.ts";

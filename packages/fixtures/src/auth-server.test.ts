@@ -339,10 +339,18 @@ describe("startAuthServer", () => {
     expect((await fetch(url(CIMD_URL), { redirect: "manual" })).status).toBe(400);
     doc = cimdDocument;
     expect((await fetch(url(CIMD_URL), { redirect: "manual" })).status).toBe(302);
-    // An http client ID is not a CIMD URL.
-    expect((await fetch(url("http://client.example/c.json"), { redirect: "manual" })).status).toBe(
-      400,
-    );
+    doc = { ...cimdDocument, token_endpoint_auth_method: "private_key_jwt" };
+    expect((await fetch(url(CIMD_URL), { redirect: "manual" })).status).toBe(400);
+    // Not CIMD URLs: http, a query, a fragment, credentials, dot segments.
+    for (const clientId of [
+      "http://client.example/c.json",
+      "https://client.example/c.json?x=1",
+      "https://client.example/c.json#x",
+      "https://user@client.example/c.json",
+      "https://client.example/a/../c.json",
+    ]) {
+      expect((await fetch(url(clientId), { redirect: "manual" })).status).toBe(400);
+    }
   });
 
   it("refuses CIMD client IDs when CIMD is off", async () => {
@@ -355,6 +363,130 @@ describe("startAuthServer", () => {
       { redirect: "manual" },
     );
     expect(response.status).toBe(400);
+  });
+
+  it("revokes the whole token family on reuse when asked", async () => {
+    const server = await authServerWith({ revokeFamilyOnReuse: true });
+    const mcp = await protectedServer(server);
+    const provider = new MemoryProvider({ tokenEndpointAuthMethod: "none" });
+    await fullFlow(mcp, provider);
+    const clientId = provider.clientInformation()?.client_id as string;
+    const first = provider.tokens()?.refresh_token as string;
+    const refreshed = await tokenRequest(server, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(refreshed.status).toBe(200);
+
+    const reused = await tokenRequest(server, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(reused.body.error).toBe("invalid_grant");
+    // The newer tokens from the same authorization are gone too.
+    const newer = await tokenRequest(server, {
+      grant_type: "refresh_token",
+      refresh_token: refreshed.body.refresh_token as string,
+      client_id: clientId,
+    });
+    expect(newer.body.error).toBe("invalid_grant");
+    const call = await fetch(mcp.mcpUrl, {
+      method: "POST",
+      headers: { authorization: `Bearer ${refreshed.body.access_token}` },
+      body: "{}",
+    });
+    expect(call.status).toBe(401);
+  });
+
+  it("issues no refresh token when asked", async () => {
+    const server = await authServerWith({ issueRefreshTokens: false });
+    const mcp = await protectedServer(server);
+    const provider = new MemoryProvider();
+    await fullFlow(mcp, provider);
+    expect(provider.tokens()?.access_token).toBeTypeOf("string");
+    expect(provider.tokens()?.refresh_token).toBeUndefined();
+  });
+
+  it("leaves iss out of redirects and metadata when issParameter is off", async () => {
+    const server = await authServerWith({ issParameter: false });
+    const mcp = await protectedServer(server);
+    expect(server.metadata.authorization_response_iss_parameter_supported).toBe(false);
+    const provider = new MemoryProvider();
+    await auth(provider, { serverUrl: mcp.mcpUrl });
+    const callback = await followAuthorization(provider.authorizationUrl as URL);
+    expect(callback.searchParams.has("iss")).toBe(false);
+    expect(
+      await auth(provider, {
+        serverUrl: mcp.mcpUrl,
+        authorizationCode: callback.searchParams.get("code") as string,
+      }),
+    ).toBe("AUTHORIZED");
+  });
+
+  it("holds token requests in onTokenRequest, so a test can order concurrent refreshes", async () => {
+    const server = await authServerWith({ rotateRefreshTokens: true });
+    const mcp = await protectedServer(server);
+    const provider = new MemoryProvider({ tokenEndpointAuthMethod: "none" });
+    await fullFlow(mcp, provider);
+    const clientId = provider.clientInformation()?.client_id as string;
+    const token = provider.tokens()?.refresh_token as string;
+
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    server.onTokenRequest = async () => {
+      calls++;
+      if (calls === 1) await held;
+    };
+    const refresh = () =>
+      tokenRequest(server, {
+        grant_type: "refresh_token",
+        refresh_token: token,
+        client_id: clientId,
+      });
+    const first = refresh();
+    await new Promise((r) => setTimeout(r, 20));
+    const second = await refresh(); // runs while the first is held
+    expect(second.status).toBe(200);
+    release();
+    expect((await first).body.error).toBe("invalid_grant");
+  });
+
+  it("parses Basic client credentials strictly", async () => {
+    const server = await authServerWith({
+      preregistered: [{ clientId: "pre 1", clientSecret: "s+cret" }],
+    });
+    const basic = (value: string, extra: Record<string, string> = {}) =>
+      fetch(`${server.url}/token`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: `Basic ${Buffer.from(value).toString("base64")}`,
+        },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: "x", ...extra }),
+      });
+    // Form-encoded: + is a space, %2B is a plus. Authenticated, then the grant is refused.
+    const ok = await basic("pre+1:s%2Bcret");
+    expect(((await ok.json()) as { error: string }).error).toBe("invalid_grant");
+    for (const bad of ["pre+1", "pre+1:%E0%A4%A", "pre+1:wrong"]) {
+      const response = await basic(bad);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toMatch(/^Basic/);
+    }
+    const both = await basic("pre+1:s%2Bcret", { client_secret: "s+cret" });
+    expect(both.status).toBe(400);
+  });
+
+  it("refuses PKCE values outside RFC 7636", async () => {
+    const server = await authServerWith({ preregistered: [{ clientId: "pre-1" }] });
+    const callback = await followAuthorization(
+      `${server.url}/authorize?response_type=code&client_id=pre-1&redirect_uri=${encodeURIComponent(REDIRECT_URL)}&code_challenge=short&code_challenge_method=S256`,
+    );
+    expect(callback.searchParams.get("error")).toBe("invalid_request");
   });
 
   it("revokes every token on request", async () => {
