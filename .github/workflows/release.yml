@@ -1,8 +1,10 @@
 name: Release
 
 # Publishes packages/plugboard to npm at the version in its package.json.
-# Run it by hand from the Actions tab. It needs the NPM_TOKEN repository
-# secret (an npm granular access token with read and write access).
+# Run it by hand from the Actions tab, on main only. It needs NPM_TOKEN (an npm
+# granular access token with read and write access) as a secret of the `npm`
+# environment, which should allow deployments from main only, so no other branch
+# or workflow can read the token.
 # Versioning and changelogs come later with the release issue (#27).
 
 on:
@@ -24,6 +26,8 @@ jobs:
   publish:
     name: Publish plugboard to npm
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: npm
     permissions:
       contents: read
       id-token: write # npm provenance
@@ -33,7 +37,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          # No dependency cache in the job that holds the publish token.
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
@@ -41,29 +45,34 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
-      - name: Skip a version that is already on npm
+      - name: Check whether npm has this version
         id: version
         working-directory: packages/plugboard
         run: |
           version=$(node -p 'require("./package.json").version')
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if npm view "plugboard@$version" version >/dev/null 2>&1; then
-            echo "plugboard@$version is already on npm; nothing to publish." >> "$GITHUB_STEP_SUMMARY"
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Always pack and check, so a dry run tests the package even when npm has the version.
+      - name: Dry run
+        working-directory: packages/plugboard
+        run: pnpm publish --access public --no-git-checks --dry-run
+
       - name: Publish
-        if: steps.version.outputs.exists == 'false'
+        if: ${{ !inputs.dry-run && steps.version.outputs.exists == 'false' }}
         working-directory: packages/plugboard
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           # npm only accepts provenance from public repositories.
           PROVENANCE: ${{ github.event.repository.visibility == 'public' && '--provenance' || '' }}
-          DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
         run: |
-          pnpm publish --access public --no-git-checks $PROVENANCE $DRY_RUN
-          if [ "${{ inputs.dry-run }}" != "true" ]; then
-            echo "Published plugboard@${{ steps.version.outputs.version }}." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          pnpm publish --access public --no-git-checks $PROVENANCE
+          echo "Published plugboard@${{ steps.version.outputs.version }}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Warn when the version is already on npm
+        if: ${{ !inputs.dry-run && steps.version.outputs.exists == 'true' }}
+        run: echo "::warning::plugboard@${{ steps.version.outputs.version }} is already on npm; bump the version to publish."
