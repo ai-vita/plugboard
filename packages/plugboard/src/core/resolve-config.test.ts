@@ -84,6 +84,8 @@ describe("resolveConfig", () => {
     ["a basePath with a trailing slash", { basePath: "/api/plugboard/" }],
     ["a short secret", { secret: "short" }],
     ["a short previous secret", { secret: [SECRET, "short"] }],
+    ["a secret of 31 bytes", { secret: "s".repeat(31) }],
+    ["an ill-formed secret", { secret: `${"s".repeat(32)}\uD800` }],
     ["an empty secret list", { secret: [] }],
     ["a store that is not a Store", { store: {} as never }],
     ["a missing getContext", { getContext: undefined as never }],
@@ -94,6 +96,11 @@ describe("resolveConfig", () => {
     expect(() => resolveConfig(config(overrides as Partial<PlugboardConfig>), dev)).toThrow(
       PlugboardConfigError,
     );
+  });
+
+  test("counts secret length in UTF-8 bytes", () => {
+    const multibyte = "é".repeat(16); // 16 characters, 32 bytes
+    expect(resolveConfig(config({ secret: multibyte }), dev).secrets).toEqual([multibyte]);
   });
 
   test("the error names the invalid field", () => {

@@ -14,8 +14,8 @@ export const DEFAULT_REGISTRY_URL = "https://registry.modelcontextprotocol.io";
 export const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 export const DEFAULT_GITHUB_CODELOAD_URL = "https://codeload.github.com";
 
-/** Each secret must carry at least 32 bytes of key material (integration.md §2). */
-const MIN_SECRET_LENGTH = 32;
+/** Each secret needs at least 32 bytes (UTF-8), as createCrypto requires (auth.md §3.1). */
+const MIN_SECRET_BYTES = 32;
 
 const fn = <T>(name: string) =>
   z.custom<T>((v) => typeof v === "function", { message: `${name} must be a function` });
@@ -38,9 +38,13 @@ const skillFilesSchema = z.custom<SkillFiles>(
 );
 
 const httpUrl = z.url({ protocol: /^https?$/ });
+// Checked here as well as in createCrypto, so a bad secret fails at startup, not at first use.
 const secret = z
   .string()
-  .min(MIN_SECRET_LENGTH, `each secret needs at least ${MIN_SECRET_LENGTH} characters`);
+  .refine((v) => Buffer.byteLength(v, "utf8") >= MIN_SECRET_BYTES, {
+    message: `each secret needs at least ${MIN_SECRET_BYTES} bytes`,
+  })
+  .refine((v) => v.isWellFormed(), { message: "each secret must be well-formed Unicode" });
 
 const configSchema = z.strictObject({
   baseURL: httpUrl.refine((u) => new URL(u).origin === u, {
