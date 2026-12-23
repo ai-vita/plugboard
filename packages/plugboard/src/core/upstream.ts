@@ -51,8 +51,11 @@ export async function connectUpstream(
   options: ConnectUpstreamOptions = {},
 ): Promise<McpClient> {
   const url = new URL(connector.url);
+  const fetch = createUpstreamFetch(deps, url, credentials, options);
   const transport = new StreamableHTTPClientTransport(url, {
-    fetch: createUpstreamFetch(deps, url, credentials, options),
+    fetch: hasWrapFetch(credentials.authProvider)
+      ? credentials.authProvider.wrapFetch(fetch)
+      : fetch,
     ...(credentials.authProvider && { authProvider: credentials.authProvider }),
   });
   const client = new Client({ name: deps.config.appName, version: CLIENT_VERSION });
@@ -63,6 +66,13 @@ export async function connectUpstream(
     throw error;
   }
   return client;
+}
+
+/** An auth provider that wants to see each request's token, such as the runtime one. */
+function hasWrapFetch(
+  provider: UpstreamCredentials["authProvider"],
+): provider is AuthProvider & { wrapFetch(fetch: FetchLike): FetchLike } {
+  return typeof (provider as { wrapFetch?: unknown } | undefined)?.wrapFetch === "function";
 }
 
 /** The connector's MCP endpoint itself: same origin and path, whatever the query. */

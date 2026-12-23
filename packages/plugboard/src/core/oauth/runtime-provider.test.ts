@@ -222,8 +222,8 @@ describe("runtime-mode provider", () => {
     const after = await row(s);
     expect(after.status).toBe("active");
     // Records are in arrival order: A's held refresh lost to B's and got invalid_grant, then A
-    // retried with the tokens B saved.
-    expect(refreshes(s).map((r) => r.error)).toEqual(["invalid_grant", undefined, undefined]);
+    // retried its request with the tokens B saved, without refreshing again.
+    expect(refreshes(s).map((r) => r.error)).toEqual(["invalid_grant", undefined]);
 
     // The stored refresh token is the newest: one more refresh with it works.
     s.authServer.expireAccessTokens();
@@ -296,6 +296,44 @@ describe("runtime-mode provider", () => {
     // The second request waited, then retried with the stored token instead of refreshing.
     expect(refreshes(s).map((r) => r.error)).toEqual([undefined]);
     expect((await row(s)).status).toBe("active");
+  });
+
+  test("concurrent requests on one transport share one refresh", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const i = instance(s);
+    const c = await client(s, i, connected);
+    s.authServer.expireAccessTokens();
+
+    const held = latch();
+    s.authServer.onTokenRequest = async ({ grantType }) => {
+      if (grantType === "refresh_token") await held.opened;
+    };
+    const lists = [toolNames(c), toolNames(c), c.callTool({ name: "echo", arguments: {} })];
+    await vi.waitFor(() => expect(i.unauthorized).toBe(3));
+    held.open();
+    await Promise.all(lists);
+    expect(refreshes(s).map((r) => r.error)).toEqual([undefined]);
+  });
+
+  test("a disconnect during a refresh answers auth_required not_connected", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const c = await client(s, instance(s), connected);
+    s.authServer.expireAccessTokens();
+
+    const held = latch();
+    s.authServer.onTokenRequest = async ({ grantType }) => {
+      if (grantType === "refresh_token") await held.opened;
+    };
+    const list = failure(c.listTools());
+    await vi.waitFor(() => expect(refreshes(s)).toHaveLength(1));
+    await s.store.connections.delete("org_a", connected.id);
+    held.open();
+    const error = await list;
+    expect(error.code).toBe("auth_required");
+    expect(error.details).toMatchObject({ reason: "not_connected" });
+    expect(await s.store.connections.find("org_a", s.connector.id, null)).toBeNull();
   });
 
   test("a label rename during a refresh keeps the new tokens", async () => {
@@ -541,8 +579,8 @@ describe("runtime-mode provider", () => {
     const i = instance(s);
     const issuer = { issuer: s.authServer.issuer };
 
-    // The stored tokens changed during the run (a new connect): both calls return, and the SDK's
-    // retry reads the row again.
+    // The stored tokens changed during the run (a new connect): the refresh ends, and settling it
+    // lets the transport retry with the stored tokens.
     const changed = i.oauth.refreshProvider(s.connector, connected);
     await changed.clientInformation(issuer);
     const secrets = secretsOf(connected);
@@ -554,11 +592,11 @@ describe("runtime-mode provider", () => {
         aad.connectionSecrets(connected.id),
       ),
     });
-    await changed.invalidateCredentials("client");
-    await changed.invalidateCredentials("tokens");
+    const ended = await changed.invalidateCredentials("client").catch((e: unknown) => e);
+    expect(ended).toBeInstanceOf(Error);
+    await expect(changed.settle(ended)).resolves.toBeUndefined();
     expect((await row(s)).status).toBe("active");
-    await changed.clientInformation(issuer);
-    expect(await changed.tokens()).toEqual(newTokens);
+    expect(await i.oauth.provider(s.connector, connected).token()).toBe("new");
 
     // Unchanged tokens: the client is dead, so the connection needs a new connect.
     const dead = i.oauth.refreshProvider(s.connector, connected);
@@ -616,11 +654,11 @@ describe("runtime-mode provider", () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
-  test("a second invalid_grant after another process saved twice retries with the stored tokens", async () => {
+  test("an invalid_grant after another process saved retries with the stored tokens", async () => {
     const s = await setup();
     const connected = await connect(s);
-    // Plays two other processes: each refresh this instance sends is first beaten by a real
-    // refresh whose tokens are saved to the store, then answered with invalid_grant.
+    // Plays another process: the refresh this instance sends is first beaten by a real refresh
+    // whose tokens are saved to the store, then answered with invalid_grant.
     const other = instance(s);
     const i = instance(s, (base) => async (input, init) => {
       const body = init?.body;
@@ -646,7 +684,8 @@ describe("runtime-mode provider", () => {
 
     expect(await toolNames(c)).toContain("notes.search");
     expect((await row(s)).status).toBe("active");
-    expect(refreshes(s).map((r) => r.error)).toEqual([undefined, undefined]);
+    // Only the other process's refresh: this one retried with its tokens, without refreshing.
+    expect(refreshes(s).map((r) => r.error)).toEqual([undefined]);
     // The stored tokens are the newest: another instance refreshes with them.
     s.authServer.expireAccessTokens();
     expect(await toolNames(await client(s, other, await row(s)))).toContain("notes.search");

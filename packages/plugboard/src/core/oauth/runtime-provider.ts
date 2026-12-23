@@ -1,13 +1,15 @@
 // Owner: the runtime OAuth issue (#7). Runtime-mode OAuth (auth.md §1.4, §3.3): what `caps.runtime`
 // and the gateway hand the MCP SDK transport for an OAuth connection. Tokens are read from the
 // store on every request, refreshed tokens are saved with compare-and-swap, credentials are never
-// deleted, and every failure the caller sees is `auth_required` or `upstream_error`.
+// deleted, and every refresh failure the caller sees is `auth_required` or `upstream_error` (a
+// store or decryption failure is a server fault and propagates, contracts.md §2).
 
 import { isDeepStrictEqual } from "node:util";
 import {
   type AuthProvider,
   auth,
   extractWWWAuthenticateParams,
+  type FetchLike,
   type OAuthClientInformationContext,
   type OAuthClientMetadata,
   type OAuthClientProvider,
@@ -33,11 +35,11 @@ import {
 
 /**
  * Longest one refresh can hold the other requests of its connection. Every refresh ends in a
- * `finally`, so this only bounds a refresh whose store or token request hangs; a token request
- * has at most 15 seconds (the checked fetch's `discovery` purpose, security.md §1). A mutable
- * object so tests can shorten it.
+ * `finally`, so this only bounds a refresh that hangs. Each OAuth request has at most 15 seconds
+ * (the checked fetch's `discovery` purpose, security.md §1); a refresh without cached discovery
+ * makes up to three. A mutable object so tests can shorten it.
  */
-export const refreshGate = { maxHoldMs: 20_000 };
+export const refreshGate = { maxHoldMs: 60_000 };
 
 /** Connections whose discovery state one process keeps; the oldest is dropped beyond this. */
 const MAX_DISCOVERY_ENTRIES = 1000;
@@ -123,8 +125,9 @@ export interface RuntimeOAuth {
    */
   provider(connector: ConnectorRef, connection: ConnectionRef): RuntimeAuthProvider;
   /**
-   * The runtime-mode `OAuthClientProvider` for one refresh, for code that runs the SDK's `auth()`
-   * itself; it shares this process's discovery cache. `provider()` uses one per refresh.
+   * The runtime-mode `OAuthClientProvider` for one refresh, as `provider()` uses it: it shares
+   * this process's discovery cache but takes no gate, and what `auth()` throws with it must go
+   * through its `settle()`. For tests and for adapters that run `auth()` themselves.
    */
   refreshProvider(connector: ConnectorRef, connection: ConnectionRef): RuntimeModeProvider;
 }
@@ -151,6 +154,8 @@ export function createRuntimeOAuth(deps: RuntimeOAuthDeps): RuntimeOAuth {
 export class RuntimeAuthProvider implements AuthProvider {
   /** The access token this transport last sent. */
   private lastSent: string | undefined;
+  /** The access token each response's request carried, when the transport's fetch is wrapped. */
+  private readonly sentBy = new WeakMap<Response, string | undefined>();
   private readonly shared: SharedState;
   private readonly connector: ConnectorRef;
   private readonly connection: ConnectionRef;
@@ -171,12 +176,26 @@ export class RuntimeAuthProvider implements AuthProvider {
   }
 
   /**
+   * Wraps the transport's fetch so `onUnauthorized` knows which token the failing request
+   * carried; without it, the token this transport last sent stands in. `connectUpstream` wraps
+   * its fetch with it; a transport built elsewhere should too (runtime.md §2).
+   */
+  wrapFetch(fetch: FetchLike): FetchLike {
+    return async (input, init) => {
+      const authorization = new Headers(init?.headers).get("authorization");
+      const response = await fetch(input, init);
+      this.sentBy.set(response, authorization?.replace(/^\S+\s+/, "") ?? undefined);
+      return response;
+    };
+  }
+
+  /**
    * A 401: refresh under the gate, then the transport retries the request once with `token()`.
-   * When the stored token is no longer the one this transport sent, another refresh (or a new
-   * connect) already replaced it, so the retry uses the stored token without refreshing again.
+   * When the stored token is no longer the one the failing request sent, another refresh (or a
+   * new connect) already replaced it, so the retry uses the stored token without refreshing.
    */
   async onUnauthorized(ctx: UnauthorizedContext): Promise<void> {
-    const sent = this.lastSent;
+    const sent = this.sentBy.has(ctx.response) ? this.sentBy.get(ctx.response) : this.lastSent;
     const release = await this.shared.gate.acquire(this.connection.id);
     const run = new RuntimeModeProvider(this.shared, this.connector, this.connection);
     try {
@@ -184,6 +203,7 @@ export class RuntimeAuthProvider implements AuthProvider {
       if (!row) throw run.authRequired("not_connected");
       const stored = decryptSecrets(this.shared, row).tokens?.access_token;
       if (stored !== undefined && stored !== sent && row.status === "active") return;
+      run.startFrom(row);
 
       const { resourceMetadataUrl, scope } = extractWWWAuthenticateParams(ctx.response);
       let result: Awaited<ReturnType<typeof auth>>;
@@ -211,8 +231,6 @@ interface Run {
   secrets: ConnectionSecrets;
   /** The comparison of auth.md §3.3 uses these. */
   startedFrom: StoredOAuthTokens;
-  /** Set when the stored tokens changed under this run, so the SDK's retry reads the row again. */
-  stale: boolean;
 }
 
 /**
@@ -254,18 +272,15 @@ export class RuntimeModeProvider implements OAuthClientProvider {
   async clientInformation(
     ctx?: OAuthClientInformationContext,
   ): Promise<StoredOAuthClientInformation> {
-    if (!this.run || this.run.stale) {
-      const row = await readRow(this.shared, this.connection);
-      if (!row || row.status === "pending") throw this.authRequired("not_connected");
-      // Another refresh found the grant dead while this one waited: asking again cannot help.
-      if (row.status === "needs_reauth") throw this.authRequired("needs_reauth");
-      const secrets = decryptSecrets(this.shared, row);
-      if (!secrets.tokens) throw this.authRequired("not_connected");
-      this.run = { version: row.version, secrets, startedFrom: secrets.tokens, stale: false };
-    }
-    const { secrets, startedFrom } = this.run;
+    if (!this.run) this.startFrom(await readRow(this.shared, this.connection));
+    const { secrets, startedFrom } = this.run as Run;
     const client = secrets.client;
-    if (!client || (ctx && !issuersMatch(client.issuer, ctx.issuer))) {
+    const tokenIssuer = startedFrom.issuer;
+    if (
+      !client ||
+      (ctx && !issuersMatch(client.issuer, ctx.issuer)) ||
+      (ctx && tokenIssuer !== undefined && !issuersMatch(tokenIssuer, ctx.issuer))
+    ) {
       // No client, or the resource now names another authorization server: only a new connect
       // helps. A cached discovery state may be what changed, so drop it too.
       this.shared.discovery.delete(this.connection.id);
@@ -275,6 +290,19 @@ export class RuntimeModeProvider implements OAuthClientProvider {
     this.clientMetadataUrl =
       client.kind === "cimd" ? clientDocumentUrl(this.shared.deps.config) : undefined;
     return toClientInformation(await this.withCurrentSecret(client));
+  }
+
+  /**
+   * Starts the run from a row read under the gate (by `RuntimeAuthProvider`, or by the first
+   * `clientInformation` call). Throws `auth_required` for a row that cannot be refreshed.
+   */
+  startFrom(row: Connection | null): void {
+    if (!row || row.status === "pending") throw this.authRequired("not_connected");
+    // Another refresh found the grant dead while this one waited: asking again cannot help.
+    if (row.status === "needs_reauth") throw this.authRequired("needs_reauth");
+    const secrets = decryptSecrets(this.shared, row);
+    if (!secrets.tokens) throw this.authRequired("not_connected");
+    this.run = { version: row.version, secrets, startedFrom: secrets.tokens };
   }
 
   /** Inside `auth()`: the tokens this run read with the client. */
@@ -297,7 +325,8 @@ export class RuntimeModeProvider implements OAuthClientProvider {
     for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
       if (attempt > 0) {
         const row = await readRow(this.shared, this.connection);
-        if (!row) return; // disconnected during the refresh; nothing to save into
+        // Disconnected during the refresh: nothing to save into, and nothing to retry with.
+        if (!row) throw this.authRequired("not_connected");
         const stored = decryptSecrets(this.shared, row);
         if (!isDeepStrictEqual(stored.tokens, run.startedFrom)) return; // another write won
         version = row.version;
@@ -317,6 +346,7 @@ export class RuntimeModeProvider implements OAuthClientProvider {
         },
         version,
       );
+      if (written === "gone") throw this.authRequired("not_connected");
       if (written !== "mismatch") return;
     }
     throw new PlugboardError("conflict", "The connection kept changing; try again");
@@ -343,8 +373,8 @@ export class RuntimeModeProvider implements OAuthClientProvider {
   /**
    * Never deletes (auth.md §3.3). For `tokens`, `all` and `client` it compares tokens, not
    * versions: when the stored tokens differ from the ones this run started from, another process
-   * refreshed or the user connected again, so it returns and the SDK retries with the stored
-   * tokens. Otherwise the grant is dead: the connection is set to `needs_reauth` and this throws
+   * refreshed or the user connected again, so the refresh ends and the transport retries the
+   * request with the stored tokens (without refreshing again). Otherwise the grant is dead: the connection is set to `needs_reauth` and this throws
    * `auth_required`, because after a return the SDK would refresh again with the dead token.
    */
   async invalidateCredentials(
@@ -357,10 +387,7 @@ export class RuntimeModeProvider implements OAuthClientProvider {
     if (scope === "verifier" || !this.run) return;
     const outcome = await this.markNeedsReauth(this.run.startedFrom);
     if (outcome === "gone") throw this.authRequired("not_connected");
-    if (outcome === "changed") {
-      this.run.stale = true;
-      return;
-    }
+    if (outcome === "changed") throw new StoredTokensChanged();
     throw this.authRequired("needs_reauth");
   }
 

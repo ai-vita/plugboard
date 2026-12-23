@@ -2,8 +2,9 @@
 // types of integration.md, skills.md §4 and runtime.md that several modules use.
 // Changing one needs the same change in contracts.md (AGENTS.md).
 
-import type { AuthProvider, Client, StoredOAuthTokens } from "@modelcontextprotocol/client";
+import type { Client, StoredOAuthTokens } from "@modelcontextprotocol/client";
 import type { AuthRequiredDetails } from "./errors.ts";
+import type { RuntimeAuthProvider } from "./oauth/runtime-provider.ts";
 
 // ---------------------------------------------------------------------------
 // Domain types (contracts.md §1)
@@ -303,7 +304,7 @@ export interface RuntimeConnection {
     /** Checked fetch; adds API-key headers when auth_type = headers. */
     fetch: typeof fetch;
     /** Runtime-mode auth provider (auth.md §1.4) when auth_type = oauth. */
-    authProvider?: AuthProvider;
+    authProvider?: RuntimeAuthProvider;
   };
   cachedTools: ToolDef[];
   /** resolveTier with this connector's policy. */
