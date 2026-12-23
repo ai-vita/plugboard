@@ -20,3 +20,4 @@
 | D16 | Scoped packages use `@ai-vita/plugboard-*`; the `@plugboard` npm scope is owned by another publisher. The main package stays the unscoped `plugboard` | 2026-12-23 |
 | D17 | Packages are published only by a GitHub Actions workflow with an npm token in a repository secret ([repository.md](repository.md)) | 2026-12-23 |
 | D18 | CI stages releases with a stage-only npm token and a maintainer approves each version with 2FA; trusted publishing may replace the token after the first release | 2026-12-23 |
+| D19 | Releases use npm trusted publishing from the Release workflow; the stage-only NPM_TOKEN is retired (supersedes the token part of D17 and D18) | 2026-12-23 |
