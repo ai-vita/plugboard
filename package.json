@@ -13,7 +13,7 @@
     "test": "pnpm -r --if-present test",
     "test:mysql": "pnpm -r --if-present test:mysql",
     "build": "pnpm -r --if-present build",
-    "registry:build": "pnpm --filter @plugboard/registry build"
+    "registry:build": "pnpm --filter @ai-vita/plugboard-registry build"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.0",

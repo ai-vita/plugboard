@@ -1,5 +1,5 @@
 {
-  "name": "@plugboard/registry",
+  "name": "@ai-vita/plugboard-registry",
   "private": true,
   "type": "module",
   "scripts": {
