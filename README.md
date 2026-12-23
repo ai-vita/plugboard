@@ -1,2 +1,7 @@
-# plugboard
-Embeddable, open-source capability layer for AI agents: remote MCP connectors (OAuth, API keys), skills, and an aggregated MCP gateway, integrated in a few lines.
+# Plugboard
+
+Embeddable, open-source capability layer for AI agents: remote MCP connectors (OAuth, API keys), Agent Skills, and an aggregated MCP gateway, integrated into your app in a few lines and stored in your own database.
+
+**Status:** design stage; nothing is published yet. Read the [design](docs/design.md). Contributors and coding agents start with [AGENTS.md](AGENTS.md).
+
+MIT licensed.
