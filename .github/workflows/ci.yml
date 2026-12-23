@@ -34,6 +34,7 @@ jobs:
   e2e:
     name: Example app E2E (Playwright)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
