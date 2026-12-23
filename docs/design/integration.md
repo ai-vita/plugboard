@@ -74,7 +74,7 @@ interface PlugboardConfig {
 }
 ```
 
-`plugboard(config)` validates the config with zod and throws on invalid input. It returns `caps`:
+`plugboard(config)` validates the config with zod and throws `PlugboardConfigError` (with zod's `issues`) on invalid input, including a `baseURL` that is not a bare origin, a `basePath` without a leading `/` or with a trailing one, and a secret shorter than 32 bytes. Unknown keys are refused, so a misspelt option fails at startup. It returns `caps`:
 
 ```ts
 interface Caps {
@@ -114,7 +114,7 @@ Every operation names an action. The default rules:
 | `skill.personal.manage` | admin, member; own skills only | skill |
 | `token.manage` | admin, member; own tokens only | token |
 
-"Own only" is enforced by Plugboard whatever `authorize` returns: a member can never act on another user's personal connection, personal skill or token. `authorize(ctx, action, resource)`, when given, replaces the role check for everything else.
+"Own only" is enforced by Plugboard whatever `authorize` returns: no caller, admin included, can act on another user's personal connection, personal skill or token (removing a departed member's rows is `caps.api.purge`, §7). A scoped action must also match its resource: `connection.personal.manage` and `skill.personal.manage` only on personal rows, `connection.shared.manage` and `skill.org.manage` only on shared or organization rows. `authorize(ctx, action, resource)`, when given, replaces the role check for everything else; only `true` allows. The helper is `createAuthorize` in `src/core/permissions.ts`, given to modules as `deps.authorize`.
 
 ## 6. Storage
 
@@ -140,7 +140,7 @@ Plugboard's tables have no foreign keys to host tables, so the host must call pu
 | `caps.api.purge({ userId })` | everything owned by the user in every organization: personal connections, personal skills and their files, access tokens |
 | `caps.api.purge({ orgId, userId })` | the same, limited to one organization (a member leaves an organization) |
 
-Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, which returns a `SkillRef` for every deleted skill, then calls `SkillFiles.delete(ref)` for each ([skills.md](skills.md) §4), so a host's own file storage is purged too.
+Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, which returns a `SkillRef` for every deleted skill, then calls `SkillFiles.delete(ref)` for each ([skills.md](skills.md) §4), so a host's own file storage is purged too. If a file deletion fails, purge still tries the others and then throws an `AggregateError`; the rows are already gone, so the host retries the files with its own `SkillFiles`.
 
 ## 8. Deployment
 
