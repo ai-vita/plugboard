@@ -84,4 +84,6 @@ interface ToolCallEvent {
 }
 ```
 
-A throwing hook is caught and logged; it never fails the tool call.
+`error.code` is a code of [contracts.md](contracts.md) §2, or `internal` for a store or decryption failure, and `error.message` is the redacted upstream message or a general one. The call waits for the hook. A throwing hook is caught and logged; it never fails the tool call. A call that pauses for the user's input (§2) is not reported; the one that runs with the answer is.
+
+`reportToolCall(config, event)` and `toolCallFailure(error)` in `src/core/tool-call.ts` do this for both entry points.
