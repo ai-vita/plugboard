@@ -1,6 +1,6 @@
 // Connector hooks of client.md §1, over the routes of http-api.md §1.
 
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { z } from "zod";
 import type * as s from "../core/schemas.ts";
 import type { CatalogEntry, ConnectionScope, Policy } from "../core/types.ts";
@@ -89,7 +89,15 @@ export interface ConnectorMutations extends MutationState {
   /** Stores an admin-entered OAuth client (auth.md §1.2 step 4). */
   setClient(id: string, client: SetClientInput): Promise<void>;
   deleteClient(id: string): Promise<void>;
+  /** Replaces the whole policy. */
   setPolicy(id: string, policy: Policy): Promise<Policy>;
+  /**
+   * Changes a part of the policy: reads the connector again, and replaces its policy with what
+   * `change` makes of it. The route only replaces whole policies, so an edit of the policy that a
+   * page loaded earlier would undo what others changed since. Calls for one connector run one
+   * after another; only a change by someone else between this read and this write can be lost.
+   */
+  updatePolicy(id: string, change: (policy: Policy) => Policy): Promise<Policy>;
   /** Renames the shared or the caller's connection. */
   updateConnection(id: string, input: UpdateConnectionInput): Promise<ConnectionView>;
   /** Deletes the shared or the caller's connection and its secrets. */
@@ -111,6 +119,9 @@ export function useConnectorMutations(): ConnectorMutations {
     [cache, run],
   );
 
+  // The last policy change of each connector, settled or not, which the next one waits for.
+  const policyChanges = useRef(new Map<string, Promise<unknown>>());
+
   const calls = useMemo<Omit<ConnectorMutations, keyof MutationState>>(
     () => ({
       create: (input) =>
@@ -130,6 +141,24 @@ export function useConnectorMutations(): ConnectorMutations {
             body: policy,
           }),
         ),
+      updatePolicy: (id, change) =>
+        call(id, () => {
+          const next = (policyChanges.current.get(id) ?? Promise.resolve()).then(async () => {
+            const connector = await client.request<ConnectorView>("GET", connectorPath(id));
+            const policy = await client.request<Policy>(
+              "PUT",
+              routePath("/connectors/:id/policy", { id }),
+              { body: change(connector.policy) },
+            );
+            cache.set(connectorPath(id), { ...connector, policy });
+            return policy;
+          });
+          policyChanges.current.set(
+            id,
+            next.catch(() => {}),
+          );
+          return next;
+        }),
       updateConnection: (id, body) =>
         call(id, () =>
           client.request<ConnectionView>("PATCH", routePath("/connectors/:id/connection", { id }), {
@@ -143,7 +172,7 @@ export function useConnectorMutations(): ConnectorMutations {
           }),
         ),
     }),
-    [call, client],
+    [cache, call, client],
   );
   return { ...state, ...calls };
 }

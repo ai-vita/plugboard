@@ -9,6 +9,30 @@ export type ConnectResult =
   | { status: "connected"; connectorId: string | null }
   | { status: "error"; code: OAuthCallbackErrorCode; connectorId: string | null };
 
+const CONNECT_ERRORS: Record<string, string> = {
+  access_denied: "The sign-in was cancelled, or access was not allowed.",
+  state_mismatch: "The sign-in took too long or was started in another browser. Connect again.",
+  context_mismatch:
+    "Your account or organization changed during the sign-in. Go back to the one you started with, and connect again.",
+  issuer_mismatch:
+    "The answer did not come from the authorization server that was asked, so it was refused.",
+  forbidden: "You are not allowed to connect this connector.",
+  not_found: "The connector was deleted during the sign-in.",
+  upstream_error: "The server could not complete the sign-in. Try again.",
+};
+
+/**
+ * A failed connect flow in one line for a person, from the `code` of a `ConnectResult`. The code
+ * is read from the address, which anyone can write into a link, so an unknown one is shown only
+ * when it looks like an OAuth error code (auth.md §1.1).
+ */
+export function describeConnectError(code: OAuthCallbackErrorCode): string {
+  if (Object.hasOwn(CONNECT_ERRORS, code)) return CONNECT_ERRORS[code] as string;
+  return /^[A-Za-z0-9_.-]{1,64}$/.test(code)
+    ? `The authorization server answered with the error "${code}".`
+    : "The sign-in failed.";
+}
+
 /** The query parameters the callback adds (auth.md §1.1). */
 export const RETURN_PARAMS = ["plugboard", "connector", "code"] as const;
 

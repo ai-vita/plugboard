@@ -4,7 +4,9 @@ import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-libr
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PlugboardError } from "../core/errors.ts";
+import type { Policy } from "../core/types.ts";
 import {
+  describeConnectError,
   PlugboardProvider,
   useCatalog,
   useConnect,
@@ -256,6 +258,50 @@ describe("useConnectorMutations", () => {
     expect(result.current.connector.data?.policy).toEqual({ default: "ask" });
   });
 
+  test("updatePolicy changes the policy that the server has, one change after another", async () => {
+    const { result } = await loaded();
+    // Someone else changed it after this page loaded.
+    let policy: Policy = { tools: { other: "block" } };
+    api.on({
+      "connectors.get": () => connectorView({ policy }),
+      "connectors.setPolicy": ({ body }) => {
+        policy = body as Policy;
+        return policy;
+      },
+    });
+    const m = result.current.mutations;
+    await act(async () => {
+      await Promise.all([
+        m.updatePolicy("con_1", (p) => ({ ...p, tools: { ...p.tools, search: "ask" } })),
+        m.updatePolicy("con_1", (p) => ({ ...p, default: "allow" })),
+      ]);
+    });
+    expect(api.callsOf("connectors.setPolicy").map((c) => c.body)).toEqual([
+      { tools: { other: "block", search: "ask" } },
+      { tools: { other: "block", search: "ask" }, default: "allow" },
+    ]);
+    expect(result.current.connector.data?.policy).toEqual(policy);
+  });
+
+  test("a policy change that fails does not hold up the next one", async () => {
+    const { result } = await loaded();
+    const m = result.current.mutations;
+    api.on({
+      "connectors.setPolicy": ({ body }) => {
+        if ((body as Policy).default === "block") {
+          throw new PlugboardError("forbidden", "Not allowed", { action: "connector.manage" });
+        }
+        return body;
+      },
+    });
+    await act(async () => {
+      const failed = m.updatePolicy("con_1", () => ({ default: "block" }));
+      const saved = m.updatePolicy("con_1", () => ({ default: "ask" }));
+      await expect(failed).rejects.toMatchObject({ code: "forbidden" });
+      await expect(saved).resolves.toEqual({ default: "ask" });
+    });
+  });
+
   test("create sends the body and reloads only the list", async () => {
     const { result } = await loaded();
     await act(async () => {
@@ -465,5 +511,21 @@ describe("useConnect", () => {
     await act(async () => {});
     expect(result.current.result).toBeNull();
     expect(window.location.search).toBe("?code=abc&connector=x");
+  });
+});
+
+describe("describeConnectError", () => {
+  test("words the callback's codes, and names one of the authorization server", () => {
+    expect(describeConnectError("access_denied")).toContain("access was not allowed");
+    expect(describeConnectError("temporarily_unavailable")).toBe(
+      'The authorization server answered with the error "temporarily_unavailable".',
+    );
+  });
+
+  test("shows no text that someone wrote into a link", () => {
+    for (const code of ["Call 555 0100 now", "", "a".repeat(65), "toString()"]) {
+      expect(describeConnectError(code)).toBe("The sign-in failed.");
+    }
+    expect(describeConnectError("constructor")).toContain('"constructor"');
   });
 });
