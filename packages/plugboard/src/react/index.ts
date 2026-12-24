@@ -22,6 +22,7 @@ export type {
 } from "../core/views.ts";
 export type { QueryState } from "./cache.ts";
 export {
+  describeError,
   isPlugboardClientError,
   type PlugboardClient,
   PlugboardClientError,

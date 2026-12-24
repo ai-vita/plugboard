@@ -45,6 +45,25 @@ export function isPlugboardClientError<C extends PlugboardClientErrorCode>(
   return error instanceof PlugboardClientError && (code === undefined || error.code === code);
 }
 
+/**
+ * The error in one line for a person. The message of some errors only names what failed, and
+ * their details say why: a validation error's issues, and what an upstream answered.
+ */
+export function describeError(error: PlugboardClientError): string {
+  const reasons: unknown[] = [];
+  if (isPlugboardClientError(error, "validation")) {
+    reasons.push(
+      ...(error.details?.issues ?? []).map((i) => (i as { message?: unknown })?.message),
+    );
+  } else if (isPlugboardClientError(error, "upstream_error")) {
+    reasons.push(error.details?.message);
+  }
+  const added = [...new Set(reasons)].filter(
+    (reason) => typeof reason === "string" && reason !== "" && !error.message.includes(reason),
+  );
+  return added.length > 0 ? `${error.message}: ${added.slice(0, 3).join("; ")}` : error.message;
+}
+
 export type Query = Record<string, string | number | boolean | null | undefined>;
 
 export interface RequestOptions {

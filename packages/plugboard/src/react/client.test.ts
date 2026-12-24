@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { PlugboardError } from "../core/errors.ts";
 import {
   createPlugboardClient,
+  describeError,
   isPlugboardClientError,
   PlugboardClientError,
   queryString,
@@ -148,4 +149,25 @@ describe("createPlugboardClient", () => {
       abort,
     );
   });
+});
+
+test("describeError adds the reason that only the details have", () => {
+  const issues = [{ message: "name is required" }, { message: "name is required" }, {}, null];
+  expect(
+    [
+      new PlugboardClientError("validation", "Invalid SKILL.md", 400, { issues }),
+      new PlugboardClientError("validation", "The name is required", 400, {
+        issues: [{ message: "name is required" }],
+      }),
+      new PlugboardClientError("upstream_error", "GitHub failed", 502, { message: "rate limit" }),
+      new PlugboardClientError("not_found", "Skill not found", 404),
+      new PlugboardClientError("validation", "No details", 400),
+    ].map(describeError),
+  ).toEqual([
+    "Invalid SKILL.md: name is required",
+    "The name is required",
+    "GitHub failed: rate limit",
+    "Skill not found",
+    "No details",
+  ]);
 });
