@@ -77,7 +77,7 @@ describe("PlugboardSkillList", () => {
   });
 
   test("delete asks to confirm, then removes the skill", async () => {
-    const { rows } = await renderList();
+    const { list, rows } = await renderList();
     fireEvent.click(screen.getByRole("button", { name: "Delete report (personal)" }));
     const cancel = screen.getByRole("button", { name: "Cancel deleting report (personal)" });
     expect(document.activeElement).toBe(cancel);
@@ -88,12 +88,12 @@ describe("PlugboardSkillList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete report (personal)" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete report (personal)" }));
     await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(document.activeElement).toBe(list);
     expect(api.callsOf("skills.delete").map((c) => c.path)).toEqual(["/skills/skl_own"]);
   });
 
   test("a failed delete shows the server's message, and the list loads again", async () => {
     const { rows } = await renderList();
-    // Another tab turned the organization skill off and deleted this one.
     fireEvent.click(screen.getByRole("button", { name: "Delete report (personal)" }));
     api.on({
       "skills.delete": () => {

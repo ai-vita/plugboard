@@ -29,10 +29,12 @@ function SkillRow({
   skill,
   canManage,
   href,
+  onDeleted,
 }: {
   skill: SkillView;
   canManage: boolean;
   href: string | undefined;
+  onDeleted(): void;
 }) {
   const { update, delete: remove, isPending, error, reset } = useSkillMutations();
   const [confirming, setConfirming] = useState(false);
@@ -89,7 +91,7 @@ function SkillRow({
                 aria-label={`Confirm delete ${label}`}
                 onClick={() => {
                   setDeleting(true);
-                  remove(skill.id).catch(() => {
+                  remove(skill.id).then(onDeleted, () => {
                     setDeleting(false);
                     confirm(false);
                   });
@@ -155,6 +157,7 @@ export function PlugboardSkillList({
   className,
 }: PlugboardSkillListProps) {
   const skills = useSkills();
+  const list = useRef<HTMLUListElement>(null);
   return (
     <Card className={className}>
       <CardHeader>
@@ -175,13 +178,15 @@ export function PlugboardSkillList({
         ) : !skills.data ? (
           <p className="text-sm text-muted-foreground">Loading skills…</p>
         ) : skills.data.length > 0 ? (
-          <ul aria-label="Skills" className="divide-y">
+          <ul ref={list} tabIndex={-1} aria-label="Skills" className="divide-y outline-none">
             {skills.data.map((skill) => (
               <SkillRow
                 key={skill.id}
                 skill={skill}
                 canManage={skill.scope === "personal" || canManageOrg}
                 href={skillHref?.(skill)}
+                // The row and its buttons go away, so keep focus in the list.
+                onDeleted={() => list.current?.focus()}
               />
             ))}
           </ul>

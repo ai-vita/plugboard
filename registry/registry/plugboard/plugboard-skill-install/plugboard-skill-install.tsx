@@ -5,8 +5,8 @@
 // comes only through `useSkillSearch` and `useSkillMutations`.
 
 import {
+  describeError,
   type InstallSkillInput,
-  type PlugboardClientError,
   type SkillScope,
   type SkillSearchResult,
   type SkillView,
@@ -38,15 +38,6 @@ export function parseRepository(input: string): { repo: string } | { url: string
   return /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(value) ? { repo: value } : null;
 }
 
-/** GitHub's and skills.sh's failures say what went wrong only in their details. */
-function messageOf(error: PlugboardClientError): string {
-  const reason =
-    error.code === "upstream_error"
-      ? (error.details as { message?: string } | undefined)?.message
-      : undefined;
-  return reason ? `${error.message}: ${reason}` : error.message;
-}
-
 export function PlugboardSkillInstall({
   canManageOrg = false,
   onInstalled,
@@ -64,17 +55,17 @@ export function PlugboardSkillInstall({
   const target = parseRepository(repository);
   const isUrl = target !== null && "url" in target;
 
-  async function run(input: InstallSkillInput): Promise<boolean> {
+  async function run(input: InstallSkillInput): Promise<SkillView | null> {
     setInstalled(null);
     setInvalid(false);
+    let skill: SkillView;
     try {
-      const skill = await install(input);
-      setInstalled(skill.name);
-      onInstalled?.(skill);
-      return true;
+      skill = await install(input);
     } catch {
-      return false; // shown from `error`
+      return null; // shown from `error`
     }
+    setInstalled(skill.name);
+    return skill;
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -95,11 +86,12 @@ export function PlugboardSkillInstall({
             ...(path && { path }),
             ...(ref.trim() && { ref: ref.trim() }),
           };
-    if (await run(input)) {
-      setRepository("");
-      setFolder("");
-      setRef("");
-    }
+    const skill = await run(input);
+    if (!skill) return;
+    setRepository("");
+    setFolder("");
+    setRef("");
+    onInstalled?.(skill);
   }
 
   return (
@@ -174,7 +166,7 @@ export function PlugboardSkillInstall({
         )}
         {error && (
           <p role="alert" className="text-sm text-destructive">
-            {messageOf(error)}
+            {describeError(error)}
           </p>
         )}
         <p role="status" className="min-h-5 text-sm">
@@ -183,7 +175,10 @@ export function PlugboardSkillInstall({
 
         <SkillSearch
           disabled={isPending}
-          onInstall={({ repo, skill }) => void run({ scope, repo, skill })}
+          onInstall={async ({ repo, skill: name }) => {
+            const skill = await run({ scope, repo, skill: name });
+            if (skill) onInstalled?.(skill);
+          }}
         />
       </CardContent>
     </Card>
@@ -224,7 +219,7 @@ function SkillSearch({
         <p role="alert" className="text-sm text-destructive">
           {results.error.code === "not_found"
             ? "Skill search is turned off."
-            : messageOf(results.error)}
+            : describeError(results.error)}
         </p>
       ) : results.isLoading ? (
         <p className="text-sm text-muted-foreground">Searching…</p>

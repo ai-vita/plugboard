@@ -57,9 +57,9 @@ describe("PlugboardSkillUpload", () => {
     expect(screen.queryByLabelText("Upload for")).toBeNull();
   });
 
-  test("a zip over the limit is not sent", async () => {
+  test("a zip that would not fit in a request with its form is not sent", async () => {
     renderUpload();
-    choose(zipOf(new Uint8Array(6 * 1024 * 1024 + 1)));
+    choose(zipOf(new Uint8Array(6 * 1024 * 1024 - 100)));
     expect((await screen.findByRole("alert")).textContent).toContain("larger than 6 MB");
     expect(button().disabled).toBe(true);
   });

@@ -143,8 +143,9 @@ describe("PlugboardSkillEditor", () => {
   test("a failed save keeps the text and says why", async () => {
     api.on({
       "skills.writeFile": () => {
-        throw new PlugboardError("validation", "Invalid SKILL.md: name is required", {
-          issues: [],
+        // As the server answers: the reason is in the issues.
+        throw new PlugboardError("validation", "Invalid SKILL.md frontmatter", {
+          issues: [{ code: "custom", path: ["content", "name"], message: "name is required" }],
         });
       },
     });
@@ -154,6 +155,122 @@ describe("PlugboardSkillEditor", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("name is required");
     expect(text.value).toBe("broken");
     expect(button("Save").disabled).toBe(false);
+  });
+
+  test("text typed after a look at another file during a save is kept", async () => {
+    let finish = () => {};
+    api.on({
+      "skills.writeFile": () =>
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined);
+        }),
+    });
+    type(await renderEditor(), "one");
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(written()).toHaveLength(1));
+    fireEvent.click(button("references/style.md"));
+    await textOf("references/style.md");
+    fireEvent.click(button("SKILL.md (unsaved)"));
+    const text = await textOf("SKILL.md");
+    expect(button("Save").disabled).toBe(true);
+    type(text, "one two three");
+    await act(async () => finish());
+    await waitFor(() => expect(button("Save").disabled).toBe(false));
+    expect(text.value).toBe("one two three");
+  });
+
+  test("going back to the old text during a save is a change to what was saved", async () => {
+    let finish = () => {};
+    api.on({
+      "skills.writeFile": () =>
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined);
+        }),
+    });
+    const text = await renderEditor();
+    type(text, "new");
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(written()).toHaveLength(1));
+    type(text, "# pdf-tools\n");
+    await act(async () => finish());
+    await screen.findByText("Unsaved changes");
+    expect(text.value).toBe("# pdf-tools\n");
+  });
+
+  test("a version saved by someone else is replaced only after a warning", async () => {
+    const text = await renderEditor();
+    skills.files.skl_1 = { "SKILL.md": "theirs" };
+    type(text, "mine");
+    fireEvent.click(button("Save"));
+    expect((await screen.findByRole("alert")).textContent).toContain("This file changed");
+    expect(written()).toEqual([]);
+    // Typing on does not take the warning away.
+    type(text, "mine too");
+    expect(screen.getByRole("alert").textContent).toContain("This file changed");
+    fireEvent.click(button("Save"));
+    await screen.findByText("Saved");
+    expect(written()).toEqual([["SKILL.md", "mine too"]]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("unsaved text of a file that was deleted stays, and saving creates the file", async () => {
+    await renderEditor();
+    fireEvent.click(button("references/style.md"));
+    type(await textOf("references/style.md"), "an hour of work");
+    skills.latest = COMMIT_2;
+    fireEvent.click(button("Check for updates"));
+    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    expect((await screen.findByText(/This file was deleted/)).getAttribute("role")).toBe("alert");
+    const text = await textOf("references/style.md");
+    expect(text.value).toBe("an hour of work");
+    type(text, "an hour of work.");
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(written()).toEqual([["references/style.md", "an hour of work."]]);
+    expect((await textOf("references/style.md")).value).toBe("an hour of work.");
+  });
+
+  test("a file that cannot be loaded again says so beside the old text", async () => {
+    await renderEditor();
+    fireEvent.click(button("references/style.md"));
+    await textOf("references/style.md");
+    api.on({
+      "skills.readFile": () => {
+        throw new PlugboardError("not_found", "File not found");
+      },
+    });
+    fireEvent.click(button("SKILL.md"));
+    expect((await screen.findByRole("alert")).textContent).toContain("File not found");
+    await textOf("SKILL.md");
+  });
+
+  test("asks before the page closes only while there is unsaved text", async () => {
+    const closing = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const text = await renderEditor();
+    expect(closing()).toBe(false);
+    type(text, "draft");
+    expect(closing()).toBe(true);
+    fireEvent.click(button("Discard changes"));
+    expect(closing()).toBe(false);
+  });
+
+  test("a file with mixed line ends gets \\n", async () => {
+    skills.files.skl_1 = { "SKILL.md": "a\nb\r\nc\n" };
+    const text = await renderEditor();
+    type(text, "a\nb\nd\n");
+    fireEvent.click(button("Save"));
+    await screen.findByText("Saved");
+    expect(written()).toEqual([["SKILL.md", "a\nb\nd\n"]]);
+  });
+
+  test("a file named like an object property is an ordinary file", async () => {
+    skills.files.skl_1 = { "SKILL.md": "x", constructor: "y" };
+    await renderEditor();
+    expect(button("constructor").textContent).toBe("constructor");
   });
 
   test("keeps the line ends and the byte-order mark of a file", async () => {
@@ -178,6 +295,18 @@ describe("PlugboardSkillEditor", () => {
     expect(written()).toHaveLength(1);
   });
 
+  test("does not replace a file that someone else added meanwhile", async () => {
+    await renderEditor();
+    skills.files.skl_1 = { ...skills.files.skl_1, "notes.md": "their notes" };
+    type(screen.getByLabelText("New file"), "notes.md");
+    fireEvent.click(button("Add"));
+    expect((await screen.findByRole("alert")).textContent).toContain("notes.md already exists");
+    expect(written()).toEqual([]);
+    // The list was loaded again, so the file can be opened now.
+    fireEvent.click(await screen.findByRole("button", { name: "notes.md" }));
+    expect((await textOf("notes.md")).value).toBe("their notes");
+  });
+
   test("a file name that is not a path is refused", async () => {
     await renderEditor();
     type(screen.getByLabelText("New file"), "/etc/x");
@@ -194,6 +323,7 @@ describe("PlugboardSkillEditor", () => {
     expect(document.activeElement).toBe(button("Cancel deleting references/style.md"));
     fireEvent.click(button("Confirm delete references/style.md"));
     await textOf("SKILL.md");
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "SKILL.md" }));
     const files = screen.getByRole("list", { name: "Files" });
     await waitFor(() => expect(within(files).getAllByRole("button")).toHaveLength(1));
     expect(api.callsOf("skills.deleteFile").map((c) => c.params.path)).toEqual([
@@ -223,6 +353,7 @@ describe("PlugboardSkillEditor", () => {
     fireEvent.click(button("Discard changes"));
     expect(text.value).toBe("# updated\n");
     await screen.findByText("2222222");
+    screen.getByText("Updated.");
     button("Check for updates");
     expect(screen.queryByRole("button", { name: "references/style.md" })).toBeNull();
   });
@@ -275,7 +406,9 @@ describe("PlugboardNewSkill", () => {
   test("shows the server's message and keeps the fields", async () => {
     api.on({
       "skills.create": () => {
-        throw new PlugboardError("conflict", "A skill with this name exists", { field: "name" });
+        throw new PlugboardError("validation", "Invalid SKILL.md frontmatter", {
+          issues: [{ code: "custom", path: [], message: "name must be lowercase" }],
+        });
       },
     });
     renderNew();
@@ -283,7 +416,7 @@ describe("PlugboardNewSkill", () => {
     type(screen.getByLabelText("Name"), "taken");
     type(screen.getByLabelText("Description"), "x");
     fireEvent.click(button("Create"));
-    expect((await screen.findByRole("alert")).textContent).toContain("this name exists");
+    expect((await screen.findByRole("alert")).textContent).toContain("name must be lowercase");
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("taken");
   });
 });

@@ -3,7 +3,7 @@
 // `plugboard-skill-upload` (client.md §2): uploads a skill as a zip (skills.md §3). Data comes
 // only through `useSkillMutations`.
 
-import { type SkillScope, type SkillView, useSkillMutations } from "plugboard/react";
+import { describeError, type SkillScope, type SkillView, useSkillMutations } from "plugboard/react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,10 +21,11 @@ export interface PlugboardSkillUploadProps {
 }
 
 /**
- * The server's limit for a zip (skills.md §6). Checked here too, because a server that refuses a
+ * The server's limit for the request, less some room for the form around the zip (security.md
+ * §3). Checked here too, because a server that refuses a
  * body before it has read it can look like a lost connection to the browser.
  */
-const MAX_ZIP_BYTES = 6 * 1024 * 1024;
+const MAX_ZIP_BYTES = 6 * 1024 * 1024 - 1024;
 
 export function PlugboardSkillUpload({
   canManageOrg = false,
@@ -43,15 +44,16 @@ export function PlugboardSkillUpload({
     event.preventDefault();
     if (!file) return;
     setUploaded(null);
+    let skill: SkillView;
     try {
-      const skill = await upload({ scope, file });
-      if (input.current) input.current.value = "";
-      setFile(null);
-      setUploaded(skill.name);
-      onUploaded?.(skill);
+      skill = await upload({ scope, file });
     } catch {
-      // Shown from `error`.
+      return; // shown from `error`
     }
+    if (input.current) input.current.value = "";
+    setFile(null);
+    setUploaded(skill.name);
+    onUploaded?.(skill);
   }
 
   return (
@@ -97,10 +99,16 @@ export function PlugboardSkillUpload({
             Upload
           </Button>
         </form>
-        {(tooLarge || error) && (
+        {tooLarge ? (
           <p role="alert" className="text-sm text-destructive">
-            {tooLarge ? "The zip is larger than 6 MB." : error?.message}
+            The zip is larger than 6 MB.
           </p>
+        ) : (
+          error && (
+            <p role="alert" className="text-sm text-destructive">
+              {describeError(error)}
+            </p>
+          )
         )}
         <p role="status" className="min-h-5 text-sm">
           {isPending ? "Uploading…" : uploaded !== null && `Uploaded ${uploaded}.`}
