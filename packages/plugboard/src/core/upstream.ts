@@ -12,7 +12,7 @@ import {
   type Tool,
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
-import { PlugboardError } from "./errors.ts";
+import { PlugboardError, ServerFault } from "./errors.ts";
 import type { ModuleDeps } from "./module.ts";
 import type { Connector, McpClient, ToolDef } from "./types.ts";
 
@@ -129,14 +129,22 @@ export function upstreamStatus(error: unknown): number | undefined {
 
 /**
  * Maps an upstream failure to a `PlugboardError`: Plugboard's own errors (such as `blocked_url`
- * from the checked fetch) pass through, anything else becomes `upstream_error`.
+ * from the checked fetch) pass through, however deep the SDK or an adapter wrapped them, and
+ * anything else becomes `upstream_error`. A `ServerFault` is not an upstream failure: its cause
+ * is thrown. `redact` sees the whole message before it is cut to length, so a key across the cut
+ * cannot leak in part.
  */
-export function toUpstreamError(error: unknown): PlugboardError {
-  if (error instanceof PlugboardError) return error;
-  const cause = error instanceof Error ? (error.cause as unknown) : undefined;
-  if (cause instanceof PlugboardError) return cause;
-  const status = upstreamStatus(error);
-  const raw = error instanceof Error ? error.message : String(error);
+export function toUpstreamError(
+  error: unknown,
+  redact: (text: string) => string = (text) => text,
+): PlugboardError {
+  let status: number | undefined;
+  for (let cause: unknown = error; cause instanceof Error; cause = cause.cause) {
+    if (cause instanceof PlugboardError) return cause;
+    if (cause instanceof ServerFault) throw cause.cause;
+    status ??= upstreamStatus(cause);
+  }
+  const raw = redact(error instanceof Error ? error.message : String(error));
   const message = raw.length > MAX_MESSAGE ? `${raw.slice(0, MAX_MESSAGE)}…` : raw;
   return new PlugboardError("upstream_error", "The MCP server failed", {
     ...(status !== undefined && { status }),

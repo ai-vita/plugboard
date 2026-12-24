@@ -461,6 +461,17 @@ describe("runtime-mode provider", () => {
     expect(secretsOf(after)).toEqual(secretsOf(connected));
   });
 
+  test("a failed refresh never shows the credentials it used", async () => {
+    const s = await setup();
+    const connected = await connect(s);
+    const { tokens } = secretsOf(connected);
+    const run = instance(s).oauth.refreshProvider(s.connector, connected);
+    await run.clientInformation({ issuer: s.authServer.issuer });
+    const echo = new Error(`invalid_request: ${tokens?.refresh_token} ${tokens?.access_token}`);
+    const error = await failure(run.settle(echo));
+    expect(error.details).toEqual({ message: "invalid_request: [redacted] [redacted]" });
+  });
+
   test("a disconnected connection answers auth_required not_connected", async () => {
     const s = await setup();
     const connected = await connect(s);

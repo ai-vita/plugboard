@@ -21,10 +21,10 @@ import {
 } from "@modelcontextprotocol/client";
 import type { ResolvedConfig } from "../config.ts";
 import { aad, decryptJson, encryptJson } from "../encrypted.ts";
-import { isPlugboardError, PlugboardError } from "../errors.ts";
+import { isPlugboardError, PlugboardError, ServerFault } from "../errors.ts";
+import { redactor, upstreamFailure } from "../headers.ts";
 import type { Store } from "../store.ts";
 import type { Cipher, Connection, ConnectionSecrets, Connector } from "../types.ts";
-import { toUpstreamError } from "../upstream.ts";
 import {
   callbackUrl,
   clientDocumentUrl,
@@ -426,7 +426,12 @@ export class RuntimeModeProvider implements OAuthClientProvider {
       if (outcome === "changed") return;
       throw this.authRequired(outcome === "gone" ? "not_connected" : "needs_reauth");
     }
-    throw toUpstreamError(error);
+    // Still tagged: the SDK and the caller's own `toUpstreamError` see it next.
+    if (error instanceof ServerFault) throw error;
+    // An authorization server may echo what it refused.
+    const { tokens, client } = this.run?.secrets ?? {};
+    const secrets = [tokens?.access_token, tokens?.refresh_token, client?.client_secret];
+    throw upstreamFailure(error, redactor(secrets.filter((s) => s !== undefined)));
   }
 
   authRequired(reason: "not_connected" | "needs_reauth"): PlugboardError<"auth_required"> {
@@ -456,9 +461,10 @@ export class RuntimeModeProvider implements OAuthClientProvider {
   private async withCurrentSecret(client: RecordedClient): Promise<RecordedClient> {
     if (client.kind !== "preregistered") return client;
     const { config, crypto, store } = this.shared.deps;
-    const connector = await store.connectors.get(this.connection.orgId, this.connector.id);
-    if (!connector) return client;
-    const current = preregisteredClient(config, crypto, connector, client.issuer);
+    const current = await ServerFault.tag(async () => {
+      const connector = await store.connectors.get(this.connection.orgId, this.connector.id);
+      return connector && preregisteredClient(config, crypto, connector, client.issuer);
+    });
     if (!current || current.clientId !== client.client_id) return client;
     const { client_secret: _old, ...rest } = client;
     return {
@@ -492,12 +498,16 @@ export class RuntimeModeProvider implements OAuthClientProvider {
 }
 
 async function readRow(shared: SharedState, connection: ConnectionRef): Promise<Connection | null> {
-  return shared.deps.store.connections.get(connection.orgId, connection.id);
+  return ServerFault.tag(() => shared.deps.store.connections.get(connection.orgId, connection.id));
 }
 
 function decryptSecrets(shared: SharedState, row: Connection): ConnectionSecrets {
   if (!row.secrets) return {};
-  return decryptJson(shared.deps.crypto, row.secrets, aad.connectionSecrets(row.id));
+  try {
+    return decryptJson(shared.deps.crypto, row.secrets, aad.connectionSecrets(row.id));
+  } catch (error) {
+    throw new ServerFault(error);
+  }
 }
 
 async function updateRow(
@@ -516,7 +526,7 @@ async function updateRow(
     return written ?? "mismatch";
   } catch (error) {
     if (isPlugboardError(error, "not_found")) return "gone";
-    throw error;
+    throw isPlugboardError(error) ? error : new ServerFault(error);
   }
 }
 
