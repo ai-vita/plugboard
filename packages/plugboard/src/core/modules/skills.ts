@@ -5,6 +5,7 @@
 
 import { PlugboardError } from "../errors.ts";
 import type { Module } from "../module.ts";
+import { createSkillAccess } from "../skill-access.ts";
 import {
   assertSkillPath,
   createSkillFromFiles,
@@ -12,16 +13,11 @@ import {
   pathClash,
   SKILL_LIMITS,
   SKILL_MD,
-  skillManageAction,
   skillRef,
   skillScope,
   toSkillView,
 } from "../skill-package.ts";
-import type { Context, ResourceRef, Skill, SkillPatch } from "../types.ts";
-
-function resourceOf(skill: Skill): ResourceRef {
-  return { type: "skill", id: skill.id, ownerUserId: skill.ownerUserId };
-}
+import type { Skill, SkillPatch } from "../types.ts";
 
 /**
  * What every content change sets: the next revision and the new size, and a GitHub skill whose
@@ -49,27 +45,7 @@ export const skillsModule: Module = {
   routes: [],
   api: (deps) => {
     const { store, authorize, config } = deps;
-
-    /** Another member's personal skill is not visible: `not_found`, like a missing one. */
-    async function loadVisible(ctx: Context, id: string): Promise<Skill> {
-      const skill = await store.skills.get(ctx.orgId, id);
-      if (!skill || (skill.ownerUserId !== null && skill.ownerUserId !== ctx.userId)) {
-        throw new PlugboardError("not_found", "Skill not found");
-      }
-      return skill;
-    }
-
-    async function loadForRead(ctx: Context, id: string): Promise<Skill> {
-      const skill = await loadVisible(ctx, id);
-      await authorize(ctx, "skill.read", resourceOf(skill));
-      return skill;
-    }
-
-    async function loadForManage(ctx: Context, id: string): Promise<Skill> {
-      const skill = await loadVisible(ctx, id);
-      await authorize(ctx, skillManageAction(skillScope(skill)), resourceOf(skill));
-      return skill;
-    }
+    const { loadForRead, loadForManage } = createSkillAccess(deps);
 
     /**
      * Updates the row first, so a renamed `SKILL.md` that hits `conflict` changes nothing, then
