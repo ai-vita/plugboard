@@ -23,6 +23,7 @@ interface RuntimeConnection {
     url: string;
     fetch: FetchLike;                 // the MCP SDK's type; checked fetch, adds API-key headers when auth_type = headers
     authProvider?: RuntimeAuthProvider; // an MCP SDK AuthProvider from createRuntimeOAuth (auth.md §1.4) when auth_type = oauth
+    redact(text: string): string;     // removes the credentials fetch sent; for the errors of a client over this transport
   };
   cachedTools: ToolDef[];             // from connections.md §2
   tier(tool: ToolDef): Tier;          // resolveTier with this connector's policy
