@@ -1,7 +1,4 @@
-/**
- * The app's navigation. Access tokens are a slot: the page starts as a placeholder, and
- * the issue that owns it replaces only that page file.
- */
+/** The app's navigation. */
 export const nav = [
   { href: "/chat", label: "Chat" },
   { href: "/connectors", label: "Connectors" },

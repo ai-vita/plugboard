@@ -34,6 +34,7 @@ To use a real model, copy `.env.example` to `.env.local` and set `PLUGBOARD_MODE
 - `src/app/(app)/chat/`: the approval of Ask tools, and the prompt to connect an account
 - `src/app/(app)/connectors/`: pages on the hooks of `plugboard/react`
 - `src/app/(app)/skills/`: pages of the registry's skill items, which are copied unchanged into `src/components/plugboard-*.tsx`
+- `src/app/(app)/settings/tokens/`: the page of the registry's access token item, copied the same way
 
 ## Production build
 
