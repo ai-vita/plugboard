@@ -83,11 +83,7 @@ export const skillSourcesModule: Module = {
           const commit = await resolveCommit(deps, source);
           if (commit === source.commit) return toSkillView(skill);
           const files = await downloadSkill(deps, source, commit, source.path);
-          // The download can take a minute; an edit made meanwhile must not be overwritten.
-          const current = await deps.store.skills.get(skill.orgId, skill.id);
-          if (current?.revision !== skill.revision) {
-            throw new PlugboardError("conflict", "The skill changed during the update");
-          }
+          // The download can take a minute; the skill must still be as it was loaded.
           return toSkillView(await replaceSkillFiles(deps, skill, files, { ...source, commit }));
         },
       },

@@ -242,7 +242,7 @@ export function runSkillsModuleTests(makeStore: () => Promise<Store>): void {
       );
       expect(put.status).toBe(204);
       let detail = await json(await call(caps, "alice", "GET", `/skills/${view.id}`));
-      expect(detail).toMatchObject({ revision: 2, sizeBytes: base + 5 });
+      expect(detail).toMatchObject({ revision: 3, sizeBytes: base + 5 });
 
       // Overwriting replaces the old size.
       await call(
@@ -253,12 +253,12 @@ export function runSkillsModuleTests(makeStore: () => Promise<Store>): void {
         enc.encode("hi"),
       );
       detail = await json(await call(caps, "alice", "GET", `/skills/${view.id}`));
-      expect(detail).toMatchObject({ revision: 3, sizeBytes: base + 2 });
+      expect(detail).toMatchObject({ revision: 5, sizeBytes: base + 2 });
 
       const del = await call(caps, "alice", "DELETE", `/skills/${view.id}/files/references/a.md`);
       expect(del.status).toBe(204);
       detail = await json(await call(caps, "alice", "GET", `/skills/${view.id}`));
-      expect(detail).toMatchObject({ revision: 4, sizeBytes: base });
+      expect(detail).toMatchObject({ revision: 7, sizeBytes: base });
       expect(detail.files.map((f: { path: string }) => f.path)).toEqual(["SKILL.md"]);
 
       const missing = await call(
@@ -287,7 +287,7 @@ export function runSkillsModuleTests(makeStore: () => Promise<Store>): void {
       expect(await json(await call(caps, "admin", "GET", `/skills/${view.id}`))).toMatchObject({
         name: "new-name",
         description: "New description",
-        revision: 2,
+        revision: 3,
       });
 
       const invalid = await call(
@@ -310,7 +310,7 @@ export function runSkillsModuleTests(makeStore: () => Promise<Store>): void {
       expect(clash.status).toBe(409);
       // Neither failure changed the row or the file.
       const after = await json(await call(caps, "admin", "GET", `/skills/${view.id}`));
-      expect(after).toMatchObject({ name: "new-name", revision: 2 });
+      expect(after).toMatchObject({ name: "new-name", revision: 3 });
       const file = await call(caps, "admin", "GET", `/skills/${view.id}/files/SKILL.md`);
       expect(await file.text()).toBe(skillMd("new-name", "New description"));
 
@@ -408,6 +408,30 @@ export function runSkillsModuleTests(makeStore: () => Promise<Store>): void {
         enc.encode("x"),
       );
       expect(traversal.status).toBe(400);
+    });
+
+    test("parallel PUTs stay within the limits, and each success has its own revision", async () => {
+      const view = await createSkill(caps, "admin", "org", "parallel");
+      const megabyte = new Uint8Array(1_048_576);
+      let stored = 0;
+      // Whoever loses a race tries again, as a client would, until the skill is full.
+      const put = async (i: number): Promise<number> => {
+        for (;;) {
+          const path = `/skills/${view.id}/files/f${i}.bin`;
+          const res = await call(caps, "admin", "PUT", path, megabyte);
+          if (res.status === 204) stored++;
+          if (res.status !== 409) return res.status;
+          expect((await json(res)).error).toMatchObject({ code: "conflict" });
+        }
+      };
+      const statuses = await Promise.all(Array.from({ length: 8 }, (_, i) => put(i)));
+      // Four fit beside SKILL.md.
+      expect(statuses.sort()).toEqual([204, 204, 204, 204, 413, 413, 413, 413]);
+      const row = await store.skills.get("org_a", view.id);
+      expect(row?.revision).toBe(1 + 2 * stored);
+      const files = await store.skillFiles.list(view.id);
+      expect(files).toHaveLength(5);
+      expect(row?.sizeBytes).toBe(files.reduce((sum, f) => sum + f.size, 0));
     });
 
     test("the file count limit holds for PUT", async () => {

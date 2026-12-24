@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Caps, PlugboardConfig } from "../config.ts";
 import { createMemoryStore } from "../memory-store.ts";
 import { plugboard } from "../plugboard.ts";
+import { CHANGE_LEASE_MS } from "../skill-change.ts";
 import { dbSkillFiles } from "../skill-files.ts";
 import type { Store } from "../store.ts";
 import type { Context, SkillFiles } from "../types.ts";
@@ -329,7 +330,7 @@ describe("updates", () => {
       id,
       name: "pdf-suite",
       description: "Does more",
-      revision: 2,
+      revision: 3,
       enabled: false,
       source: { type: "github", commit: latest, path: "skills/pdf", ref: "HEAD" },
     });
@@ -408,6 +409,8 @@ describe("updates", () => {
   });
 
   test("an update that was cut off is offered again and completes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    closers.push(async () => void vi.useRealTimers());
     const db = dbSkillFiles(store);
     let stalled = false;
     const skillFiles: SkillFiles = {
@@ -428,6 +431,11 @@ describe("updates", () => {
     await expect.poll(() => stalled).toBe(true);
 
     expect(await c.api.skills.checkUpdate(admin, { id })).toMatchObject({ updateAvailable: true });
+    // Until its hold on the skill runs out, it could still be going on.
+    await expect(c.api.skills.applyUpdate(admin, { id })).rejects.toMatchObject({
+      code: "conflict",
+    });
+    vi.setSystemTime(Date.now() + CHANGE_LEASE_MS);
     expect(await c.api.skills.applyUpdate(admin, { id })).toMatchObject({
       source: { commit: latest },
     });
@@ -470,7 +478,7 @@ describe("updates", () => {
     expect((await filesOf(id))["old.md"]).toBe("mine");
   });
 
-  test("an edit or a delete while the files are written is respected", async () => {
+  test("while the files are written, an edit is refused and a delete leaves nothing", async () => {
     const db = dbSkillFiles(store);
     let during: (() => Promise<unknown>) | undefined;
     const skillFiles: SkillFiles = {
@@ -490,24 +498,24 @@ describe("updates", () => {
         { path: "skills/pdf/z.md", content: text },
       ]);
 
-    next("1");
+    const commit = next("1");
     const content = new TextEncoder().encode("mine");
-    during = () => c.api.skills.writeFile(admin, { id, path: "references/guide.md", content });
-    // The edit makes the skill authored, so no later update overwrites it.
+    during = () =>
+      expect(
+        c.api.skills.writeFile(admin, { id, path: "references/guide.md", content }),
+      ).rejects.toMatchObject({ code: "conflict" });
     expect(await c.api.skills.applyUpdate(admin, { id })).toMatchObject({
-      source: { type: "authored" },
+      source: { type: "github", commit },
       revision: 3,
     });
-    expect(await filesOf(id)).toMatchObject({ "references/guide.md": "mine", "z.md": "1" });
-    await c.api.skills.delete(admin, { id });
+    expect(await filesOf(id)).toMatchObject({ "references/guide.md": "guide", "z.md": "1" });
 
-    const second = await c.api.skills.install(admin, install);
     next("2");
-    during = () => c.api.skills.delete(admin, { id: second.id });
-    await expect(c.api.skills.applyUpdate(admin, { id: second.id })).rejects.toMatchObject({
+    during = () => c.api.skills.delete(admin, { id });
+    await expect(c.api.skills.applyUpdate(admin, { id })).rejects.toMatchObject({
       code: "not_found",
     });
-    expect(await filesOf(second.id)).toEqual({});
+    expect(await filesOf(id)).toEqual({});
   });
 
   test("only GitHub skills update; another member's skill is not_found", async () => {
