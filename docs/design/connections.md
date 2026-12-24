@@ -21,7 +21,9 @@ A connector's `sharing` (`shared`, `personal`, `both`) limits which scopes may e
 
 - `updateToolCache(store, orgId, connectorId, tools)` is the only writer. Every successful `tools/list` through any connection of the connector replaces the cache when the list differs from it (compared after sorting by name), so repeated listings do not rewrite the row: after connect, in runtime discovery, in the gateway and in `GET /connectors/:id/tools?refresh=1`.
 - It is read when the caller has no usable connection (§1 steps 3 and 4) and by the policy UI.
-- `GET /connectors/:id/tools` returns the cache with each tool's effective tier (§3). With `refresh=1`, it lists live through the caller's resolved connection first.
+- `GET /connectors/:id/tools` returns the cache with each tool's effective tier (§3). With `refresh=1`, it lists live through the caller's resolved connection (§1) first, then answers with the updated cache. Any member who may read the connector may refresh it. `fetchedAt` is when the cached list was last written, so refreshing an unchanged list keeps it.
+- A refresh that cannot list fails and leaves the cache as it is, rather than answering with the old list as if it were current: `auth_required` when the server refuses the stored credentials ([runtime.md](runtime.md) §1) or the caller has no usable connection, also when the cache is empty and §1 leaves the connector out (the scope is then `personal` if it is allowed, else `shared`); `validation` (`connector_disabled`) for a disabled connector, which no run uses; `upstream_error` (or `blocked_url`) when the server fails or does not connect and list within 15 seconds. A listing that fails because the server ended the shared client's session is repeated once with a new client.
+- A listing always asks the server: the SDK's own response cache (a `ttlMs` sent with the list) is not used.
 
 ## 3. Tool policy
 

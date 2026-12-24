@@ -7,9 +7,18 @@ import type { Api } from "../api.ts";
 import { connectionRef, manageAction } from "../connection-access.ts";
 import { connectionView } from "../connector-view.ts";
 import { PlugboardError } from "../errors.ts";
+import { listThroughCaller } from "../live-tools.ts";
 import type { Module, ModuleDeps } from "../module.ts";
 import { accountLabelSchema } from "../schemas.ts";
-import type { Connection, ConnectionScope, Context } from "../types.ts";
+import { updateToolCache } from "../tool-cache.ts";
+import { resolveTier } from "../tool-policy.ts";
+import type { Connection, ConnectionScope, Connector, Context } from "../types.ts";
+
+async function loadConnector(deps: ModuleDeps, ctx: Context, id: string): Promise<Connector> {
+  const connector = await deps.store.connectors.get(ctx.orgId, id);
+  if (!connector) throw new PlugboardError("not_found", "Connector not found");
+  return connector;
+}
 
 /**
  * The organization's shared connection, or the caller's own, after checking that the caller may
@@ -32,6 +41,22 @@ async function loadManaged(
 function connectionsApi(deps: ModuleDeps): Partial<Api["connections"]> {
   const { store } = deps;
   return {
+    async tools(ctx, input) {
+      await deps.authorize(ctx, "connector.read", { type: "connector", id: input.id });
+      let connector = await loadConnector(deps, ctx, input.id);
+      if (input.refresh) {
+        const tools = await listThroughCaller(deps, ctx, connector);
+        await updateToolCache(store, ctx.orgId, connector.id, tools);
+        // The answer is the cache as it is now, with a policy that may have changed meanwhile.
+        connector = await loadConnector(deps, ctx, connector.id);
+      }
+      const { policy, tools: cache } = connector;
+      return {
+        tools: (cache?.tools ?? []).map((tool) => ({ ...tool, tier: resolveTier(policy, tool) })),
+        fetchedAt: cache?.fetchedAt ?? null,
+      };
+    },
+
     async update(ctx, input) {
       // `caps.api` callers skip the route schemas.
       const label = accountLabelSchema.safeParse(input.accountLabel);

@@ -15,7 +15,7 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 | DELETE | `/connectors/:id` | context | `connector.manage` | deletes its connections → 204 |
 | PUT | `/connectors/:id/client` | context | `connector.manage` | `{ issuer, clientId, clientSecret? }` → 204; `DELETE` removes it |
 | PUT | `/connectors/:id/policy` | context | `connector.manage` | `Policy` → `Policy` |
-| GET | `/connectors/:id/tools` | context | `connector.read` | `?refresh=1` → `{ tools: (ToolDef & { tier: Tier })[], fetchedAt }` ([connections.md](connections.md) §2) |
+| GET | `/connectors/:id/tools` | context | `connector.read` | `?refresh=1` → `{ tools: (ToolDef & { tier: Tier })[], fetchedAt }` (`fetchedAt` null and no tools when never listed; [connections.md](connections.md) §2) |
 | POST | `/connectors/:id/connect` | context | `connection.*.manage` | `{ scope, returnTo?, headerValues? }` → `{ status: "connected" }` \| `{ status: "redirect", url }` ([auth.md](auth.md) §1.1) |
 | PATCH | `/connectors/:id/connection` | context | `connection.*.manage` | `{ scope, accountLabel }` → `ConnectionView` ([connections.md](connections.md) §4) |
 | DELETE | `/connectors/:id/connection` | context | `connection.*.manage` | `?scope` → 204 (deletes the row and its secrets; no upstream revocation; [connections.md](connections.md) §4) |

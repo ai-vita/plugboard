@@ -1,12 +1,26 @@
-import { describe, expect, test, vi } from "vitest";
+import { type FixtureTool, type McpFixture, startMcpServer } from "@ai-vita/plugboard-fixtures";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { PlugboardConfig } from "../config.ts";
 import { createCrypto } from "../crypto.ts";
 import { aad, encryptJson } from "../encrypted.ts";
+import { isPlugboardError } from "../errors.ts";
+import { toolListing } from "../live-tools.ts";
 import { createMemoryStore } from "../memory-store.ts";
 import { plugboard } from "../plugboard.ts";
+import { createRuntime } from "../runtime.ts";
 import type { Store } from "../store.ts";
+import { sessionServer } from "../testing/session-server.ts";
 import { connectionRow, connectorRow } from "../testing/store-contract.ts";
-import type { Connection, ConnectionSecrets, Connector, Context, NewConnector } from "../types.ts";
+import type {
+  CheckedFetch,
+  Connection,
+  ConnectionSecrets,
+  Connector,
+  Context,
+  NewConnector,
+  ToolDef,
+} from "../types.ts";
+import { connectionsModule } from "./connections.ts";
 
 const ORIGIN = "http://localhost:3000";
 const ORG = "org_a";
@@ -20,6 +34,12 @@ const users: Record<string, Context> = {
   bob: { userId: "u_bob", orgId: ORG, role: "member" },
   adminB: { userId: "u_admin_b", orgId: "org_b", role: "admin" },
 };
+
+const closers: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  while (closers.length > 0) await closers.pop()?.();
+});
 
 function setup(overrides: Partial<PlugboardConfig> = {}) {
   const store = createMemoryStore();
@@ -228,6 +248,266 @@ describe("PATCH /connectors/:id/connection", () => {
     await expect(caps.api.connections.update(alice, { id: c.id, ...input })).rejects.toMatchObject({
       code: "validation",
       details: { issues: [expect.objectContaining({ path: ["accountLabel"] })] },
+    });
+  });
+});
+
+const search: ToolDef = {
+  name: "search",
+  description: "Searches.",
+  inputSchema: { type: "object", properties: { q: { type: "string" } } },
+  annotations: { readOnlyHint: true },
+};
+const write: ToolDef = { name: "write", inputSchema: { type: "object" } };
+const cached = (...tools: ToolDef[]) => ({ tools, fetchedAt: "2026-12-01T00:00:00.000Z" });
+
+describe("GET /connectors/:id/tools", () => {
+  test("a member reads the cache with each tool's tier, without asking the server", async () => {
+    const { connector, call } = setup();
+    const c = await connector({
+      url: "http://127.0.0.1:1/mcp",
+      tools: cached(search, write),
+      policy: { tools: { write: "block" } },
+    });
+    const res = await call("alice", "GET", `/connectors/${c.id}/tools`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      tools: [
+        { ...search, tier: "allow" },
+        { ...write, tier: "block" },
+      ],
+      fetchedAt: "2026-12-01T00:00:00.000Z",
+    });
+    expect((await call("alice", "GET", `/connectors/${c.id}/tools?refresh=0`)).status).toBe(200);
+  });
+
+  test("a connector that was never listed has no tools", async () => {
+    const { connector, call } = setup();
+    const c = await connector();
+    const res = await call("alice", "GET", `/connectors/${c.id}/tools`);
+    expect(await res.json()).toEqual({ tools: [], fetchedAt: null });
+  });
+
+  test("needs connector.read in the connector's organization", async () => {
+    const { connector, call } = setup();
+    const c = await connector({ tools: cached(search) });
+    for (const query of ["", "?refresh=1"]) {
+      expect((await call("adminB", "GET", `/connectors/${c.id}/tools${query}`)).status).toBe(404);
+      expect((await call("nobody", "GET", `/connectors/${c.id}/tools${query}`)).status).toBe(401);
+    }
+    const closed = setup({ authorize: () => false });
+    const other = await closed.connector();
+    expect((await closed.call("admin", "GET", `/connectors/${other.id}/tools`)).status).toBe(403);
+  });
+});
+
+describe("GET /connectors/:id/tools?refresh=1", () => {
+  const start = async (options: Parameters<typeof startMcpServer>[0]): Promise<McpFixture> => {
+    const mcp = await startMcpServer(options);
+    closers.push(() => mcp.close());
+    return mcp;
+  };
+
+  test("lists through the server and updates the cache", async () => {
+    const tools: FixtureTool[] = [{ name: "one", annotations: { readOnlyHint: true } }];
+    const mcp = await start({ auth: "none", tools });
+    const { store, connector, call } = setup();
+    const c = await connector({ url: mcp.mcpUrl, tools: cached(write) });
+    await connection(store, c, null);
+    const refresh = async () => {
+      const res = await call("alice", "GET", `/connectors/${c.id}/tools?refresh=1`);
+      expect(res.status).toBe(200);
+      return (await res.json()) as { tools: { name: string; tier: string }[]; fetchedAt: string };
+    };
+
+    const first = await refresh();
+    expect(first.tools).toMatchObject([{ name: "one", tier: "allow" }]);
+    expect(Date.parse(first.fetchedAt)).toBeGreaterThan(Date.parse("2026-12-01T00:00:00.000Z"));
+    const row = await store.connectors.get(ORG, c.id);
+    expect(row?.tools?.tools.map((t) => t.name)).toEqual(["one"]);
+    expect(row?.tools?.fetchedAt).toBe(first.fetchedAt);
+
+    // An unchanged list does not rewrite the row.
+    const update = vi.spyOn(store.connectors, "update");
+    expect(await refresh()).toEqual(first);
+    expect(update).not.toHaveBeenCalled();
+
+    // A changed one does, through the same cached client.
+    tools.unshift({ name: "another" });
+    expect((await refresh()).tools).toMatchObject([
+      { name: "another", tier: "ask" },
+      { name: "one", tier: "allow" },
+    ]);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  test("uses the caller's own connection, else the shared one", async () => {
+    const mcp = await start({ auth: "headers", expectedHeader: "alice-key" });
+    const { store, connector, call } = setup();
+    const c = await connector({ url: mcp.mcpUrl });
+    await connection(store, c, "u_alice", "alice-key");
+    const shared = await connection(store, c, null, "old-team-key");
+    const path = `/connectors/${c.id}/tools?refresh=1`;
+    // The server refuses the shared key, so only Alice's own connection can list.
+    expect(await errorOf(await call("bob", "GET", path))).toMatchObject({
+      status: 401,
+      code: "auth_required",
+      details: { connectionId: shared.id, scope: "shared", reason: "needs_reauth" },
+    });
+    expect((await store.connectors.get(ORG, c.id))?.tools).toBeNull();
+    expect((await call("alice", "GET", path)).status).toBe(200);
+    expect((await store.connectors.get(ORG, c.id))?.tools?.tools.length).toBeGreaterThan(0);
+  });
+
+  test.each([
+    ["with cached tools", cached(search)],
+    ["without cached tools", null],
+  ])("without a usable connection it is auth_required, %s", async (_name, tools) => {
+    const { store, connector, call } = setup();
+    const both = await connector({ tools });
+    const base = { connectorId: both.id, connectorSlug: "notion", connectUrl: "/connect/notion" };
+    const refresh = async (id: string) =>
+      errorOf(await call("alice", "GET", `/connectors/${id}/tools?refresh=1`));
+    expect(await refresh(both.id)).toMatchObject({ status: 401, code: "auth_required" });
+    expect((await refresh(both.id)).details).toEqual({
+      ...base,
+      scope: "personal",
+      reason: "not_connected",
+    });
+
+    const mine = await connection(store, both, "u_alice");
+    await store.connections.update(ORG, mine.id, { status: "needs_reauth" });
+    expect((await refresh(both.id)).details).toEqual({
+      ...base,
+      connectionId: mine.id,
+      scope: "personal",
+      reason: "needs_reauth",
+    });
+
+    const sharedOnly = await connector({ slug: "team", sharing: "shared", tools });
+    const never = await refresh(sharedOnly.id);
+    expect(never.details).toMatchObject({ scope: "shared", reason: "not_connected" });
+    const team = await connection(store, sharedOnly, null);
+    await store.connections.update(ORG, team.id, { status: "needs_reauth" });
+    expect((await refresh(sharedOnly.id)).details).toMatchObject({
+      connectionId: team.id,
+      scope: "shared",
+      reason: "needs_reauth",
+    });
+  });
+
+  test("asks for the shared connection when the host turns personal ones off", async () => {
+    const { connector, call } = setup({ connectionModes: { personal: false } });
+    const c = await connector({ sharing: "both" });
+    const res = await call("alice", "GET", `/connectors/${c.id}/tools?refresh=1`);
+    expect((await errorOf(res)).details).toMatchObject({ scope: "shared" });
+  });
+
+  test("a disabled connector is not listed; its cache can still be read", async () => {
+    const { store, connector, call } = setup();
+    const c = await connector({ enabled: false, tools: cached(search) });
+    await connection(store, c, null);
+    const res = await call("admin", "GET", `/connectors/${c.id}/tools?refresh=1`);
+    expect(await errorOf(res)).toMatchObject({
+      status: 400,
+      code: "validation",
+      details: { issues: [{ code: "connector_disabled" }] },
+    });
+    expect((await call("admin", "GET", `/connectors/${c.id}/tools`)).status).toBe(200);
+  });
+
+  describe("failures", () => {
+    /** `caps.api.connections.tools` over an upstream that is a function. */
+    async function over(fetch: CheckedFetch) {
+      const { store, caps, connector } = setup();
+      const c = await connector({
+        url: "https://mcp.example.com/mcp",
+        tools: cached(search),
+      });
+      await connection(store, c, null, "team-key-1");
+      const { config } = caps;
+      const base = { config, store, crypto, catalog: [], fetch, authorize: async () => {} };
+      const runtime = createRuntime(base);
+      const { connections } = connectionsModule.api?.({ ...base, runtime }) ?? {};
+      const refresh = async () => {
+        const result = await connections?.tools?.(alice, { id: c.id, refresh: true });
+        return result?.tools.map((t) => t.name);
+      };
+      return { store, c, refresh };
+    }
+    const failure = async (work: Promise<unknown>) => {
+      const error = await work.catch((e: unknown) => e);
+      if (!isPlugboardError(error)) throw error;
+      return error;
+    };
+
+    test("lists again once when the server ended the session of the shared client", async () => {
+      const server = sessionServer({ unknownSession: 404 });
+      const { refresh } = await over(server.fetch);
+      expect(await refresh()).toEqual(["echo"]);
+      server.restart();
+      expect(await refresh()).toEqual(["echo"]);
+    });
+
+    test("an upstream error keeps the cache and never shows the key", async () => {
+      const server = sessionServer({ unknownSession: 404 });
+      let listings = 0;
+      const { store, c, refresh } = await over(async (input, init) => {
+        const message = JSON.parse(String(init.body ?? "{}")) as { id?: number; method?: string };
+        if (message.method !== "tools/list") return server.fetch(input, init);
+        listings++;
+        const error = { code: -32001, message: "key team-key-1 is not allowed to list" };
+        return Response.json({ jsonrpc: "2.0", id: message.id, error });
+      });
+      const error = await failure(refresh());
+      expect(error.code).toBe("upstream_error");
+      expect(JSON.stringify(error)).toContain("key [redacted] is not allowed to list");
+      expect(JSON.stringify(error)).not.toContain("team-key-1");
+      expect(listings).toBe(1);
+      expect((await store.connectors.get(ORG, c.id))?.tools).toEqual(cached(search));
+    });
+
+    test.each(["initialize", "tools/list"])("gives up on a server that hangs at %s", async (at) => {
+      const before = toolListing.timeoutMs;
+      toolListing.timeoutMs = 50;
+      try {
+        const server = sessionServer({ unknownSession: 404 });
+        const methods: (string | undefined)[] = [];
+        const { refresh } = await over((input, init) => {
+          const { method } = JSON.parse(String(init.body ?? "{}")) as { method?: string };
+          methods.push(method);
+          return method === at ? new Promise(() => {}) : server.fetch(input, init);
+        });
+        const error = await failure(refresh());
+        expect(error.toJSON().error).toMatchObject({
+          code: "upstream_error",
+          details: { message: "The server did not list its tools within 0.05 s" },
+        });
+        // The listing itself stops too, instead of running on over the shared client.
+        if (at === "tools/list") {
+          await vi.waitFor(() => expect(methods).toContain("notifications/cancelled"));
+        }
+      } finally {
+        toolListing.timeoutMs = before;
+      }
+    });
+
+    test("a store failure is a server fault, not the MCP server's", async () => {
+      const { store, refresh } = await over(sessionServer({ unknownSession: 404 }).fetch);
+      const down = new Error("connect ECONNREFUSED db");
+      vi.spyOn(store.connections, "get").mockRejectedValue(down);
+      await expect(refresh()).rejects.toBe(down);
+    });
+
+    test("a connector deleted while the server lists is not_found", async () => {
+      const server = sessionServer({ unknownSession: 404 });
+      let onList = async () => {};
+      const { store, c, refresh } = await over(async (input, init) => {
+        if (String(init.body).includes("tools/list")) await onList();
+        return server.fetch(input, init);
+      });
+      onList = () => store.connectors.delete(ORG, c.id);
+      expect((await failure(refresh())).code).toBe("not_found");
     });
   });
 });
