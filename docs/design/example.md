@@ -9,7 +9,7 @@ Pages, each added by the issue that owns the feature:
 | `/sign-in`, `/sign-up` | Better Auth |
 | `/orgs` | create and switch organizations; members and roles |
 | `/connectors`, `/connectors/[id]` | minimal pages on the `plugboard/react` hooks (#31): install from the catalog or a URL, connect, disconnect, tool list; the registry components replace them (#18) |
-| `/skills`, `/skills/[id]` | registry components |
+| `/skills`, `/skills/[id]` | registry components: list, install, upload and new skill; the editor |
 | `/settings/tokens` | access tokens and how to connect Claude Code and Cursor |
 | `/chat` | TanStack AI chat with the harness plugin; approve/deny UI for Ask tools; a "connect your account" prompt with a link on `harness.auth_required` |
 
@@ -24,8 +24,8 @@ What the app shell (#11) sets up for the issues that plug features into it:
 - **Chat:** a `@tanstack/ai-harness` 0.9 harness served by `createHarnessHandler` at `/api/harness/*`; the page uses `useChat` with `fetchServerSentEvents("/api/harness/run")`. The host's `access.getUser` returns the Better Auth user with `tenantId` = the session's active organization, checked against the member table because Better Auth leaves a stale active organization on other sessions after a removal or deletion; a user with no verified organization gets 401. A turn plugin reads the organization as `ctx.turn.run.tenantId` and the member as `ctx.turn.run.user.id` ([runtime.md](runtime.md) §2). Access rules: `membersOnly()`, and only one thread per member and organization (`chat-<orgId>-<userId>`): the harness makes whoever opens a new thread its owner, so the server refuses every other thread id. Sessions are kept in memory (`memoryPersistence()`), so chat history ends with the process.
 - **Database:** PGlite in `PLUGBOARD_DATA_DIR` (default `.data/pglite`), opened lazily once per process so `next build` opens nothing; Drizzle migrations in `examples/nextjs/drizzle/` (generated with drizzle-kit from `src/lib/schema.ts`), applied at server start by `instrumentation.ts`. `src/lib/schema.ts` re-exports Plugboard's tables, so they are in the same migrations; CI fails when `db:generate` would write another one.
 - **Organizations:** create, switch, members with roles (owner, admin, member), invitations. The app sends no email: the inviter passes on the link that `/orgs` shows, `/orgs?invitation=<id>`, and the invited user signs up with the invited address and then opens it. A list of a user's own invitations would need a verified email address, which Better Auth requires for it.
-- **Navigation:** `src/lib/nav.ts` lists every page; `/skills` and `/settings/tokens` start as placeholder pages that their issues replace.
-- **E2E:** Playwright builds the app and serves it on port 3100 with `PLUGBOARD_E2E=1`, `PLUGBOARD_FAKE_MODEL=1`, test-only secrets and its own data directory (`.data/e2e`).
+- **Navigation:** `src/lib/nav.ts` lists every page; `/settings/tokens` starts as a placeholder page that its issue replaces.
+- **E2E:** Playwright builds the app and serves it on port 3100 with `PLUGBOARD_E2E=1`, `PLUGBOARD_FAKE_MODEL=1`, test-only secrets and its own data directory (`.data/e2e`). Skills install from the GitHub fixture of `skills.spec.ts`, whose address the app gets as `PLUGBOARD_E2E_GITHUB_URL` when it starts, so that fixture has a fixed port.
 
 ## Plugboard
 
@@ -38,3 +38,4 @@ How the example embeds Plugboard (#31):
 - **Client:** one `PlugboardProvider` around the signed-in pages, keyed by the active organization, because its cache holds one organization's answers.
 - **Approvals:** `useChat` gives an Ask tool's call as a `server-tool-approval` interrupt; the page resolves it with approve or deny, also after a reload. Another pause, such as a server that asks for input, can only be cancelled.
 - **Connect prompt:** read from the session's own event stream ([runtime.md](runtime.md) §2), from its start, and shown until the next chat turn starts, so it survives a reload.
+- **Registry items:** `src/components/plugboard-*.tsx` are unchanged copies of the registry's items, as `shadcn add` writes them; a unit test fails when a copy differs from its item. So the app shows what a host gets, and its E2E tests the items.

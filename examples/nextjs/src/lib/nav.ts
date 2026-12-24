@@ -1,6 +1,6 @@
 /**
- * The app's navigation. Skills and access tokens are slots: their pages start as placeholders, and
- * the issue that owns each feature replaces only its own page file.
+ * The app's navigation. Access tokens are a slot: the page starts as a placeholder, and
+ * the issue that owns it replaces only that page file.
  */
 export const nav = [
   { href: "/chat", label: "Chat" },
