@@ -65,11 +65,11 @@ test("upload a skill, edit it, turn it off, and load it in chat", async ({ page 
     .fill(skillMd("release-notes", "Write one line per change."));
   await page.getByRole("button", { name: "references/style.md", exact: true }).click();
   await page.getByLabel("Text of references/style.md").fill("Shorter sentences.");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   // The unsaved text of the other file is still there.
   await page.getByRole("button", { name: "SKILL.md (unsaved)" }).click();
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Text of SKILL.md")).toHaveValue(/Write one line per change\./);
