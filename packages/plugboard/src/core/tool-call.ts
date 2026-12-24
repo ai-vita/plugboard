@@ -29,6 +29,26 @@ export function toolCallFailure(
   return { error, event: { code: error.code, message } };
 }
 
+/**
+ * What the model or client reads about a failed call. A tool that reported an error itself is
+ * quoted in full, because the caller needs all of it to correct the call. The text of a transport
+ * failure can be a whole error page, so that one is the short form. A `ServerFault` shows only its
+ * general message.
+ */
+export function toolErrorText(
+  thrown: unknown,
+  { error, event }: ToolCallFailure,
+  redact: (text: string) => string = (text) => text,
+): string {
+  const fromTool =
+    isPlugboardError(error, "upstream_error") &&
+    error !== thrown &&
+    error.details.status === undefined;
+  if (fromTool) return redact(thrown instanceof Error ? thrown.message : String(thrown));
+  const detail = event.message === error.message ? "" : `: ${event.message}`;
+  return `${error.message}${detail}`;
+}
+
 /** Tells the host about a finished call and waits for its hook. A failing hook is only logged. */
 export async function reportToolCall(
   config: Pick<ResolvedConfig, "onToolCall">,
