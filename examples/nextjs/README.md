@@ -24,6 +24,37 @@ Without configuration, the chat uses a scripted model:
 
 To use a real model, copy `.env.example` to `.env.local` and set `PLUGBOARD_MODEL` (`anthropic:<model>` or `openai:<model>`) and the provider's API key. `PLUGBOARD_FAKE_MODEL=1` forces the scripted model.
 
+## Use it from Claude Code or Cursor
+
+The app is also an MCP server, at `/api/plugboard/mcp`: one URL with the tools of every connector that you can use. A client signs in with an access token, which acts as you in one organization.
+
+1. Open **Access tokens**, enter a name and press **Create token**. The page shows the token once, inside the command and the configuration of the next step.
+2. Add the server to your client:
+   - **Claude Code:** run the command in the folder of your project, or with `--scope user` to have the tools in every project:
+
+     ```sh
+     claude mcp add --transport http plugboard http://localhost:3000/api/plugboard/mcp --header "Authorization: Bearer <token>"
+     ```
+
+     In Claude Code, `/mcp` then lists `plugboard` as connected.
+   - **Cursor** (called Grok Build since November 2026): add the server to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in one project, which you should not commit with a token in it:
+
+     ```json
+     {
+       "mcpServers": {
+         "plugboard": {
+           "url": "http://localhost:3000/api/plugboard/mcp",
+           "headers": { "Authorization": "Bearer <token>" }
+         }
+       }
+     }
+     ```
+
+     **Customize** in the sidebar then lists `plugboard`.
+3. Ask for something that needs a connector. The tools have the names that the chat uses, such as `linear_list_issues`. The gateway cannot ask for an approval itself, so it marks Ask tools as destructive and leaves the question to the client; a blocked tool is not offered.
+
+To end a client's access, delete its token. To give it a new one, also after the old one expired, run `claude mcp remove plugboard` before the new command, because Claude Code keeps the old entry otherwise; in Cursor, replace the entry in `mcp.json`. The app must be running while a client uses it.
+
 ## How Plugboard is wired in
 
 - `src/lib/plugboard.ts`: the configuration, with users, organizations and roles from Better Auth
@@ -34,6 +65,7 @@ To use a real model, copy `.env.example` to `.env.local` and set `PLUGBOARD_MODE
 - `src/app/(app)/chat/`: the approval of Ask tools, and the prompt to connect an account
 - `src/app/(app)/connectors/`: pages on the hooks of `plugboard/react`
 - `src/app/(app)/skills/`: pages of the registry's skill items, which are copied unchanged into `src/components/plugboard-*.tsx`
+- `src/app/(app)/settings/tokens/`: the page of the registry's access token item, copied the same way
 
 ## Production build
 
