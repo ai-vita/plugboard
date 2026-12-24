@@ -519,6 +519,31 @@ describe("caps.connect and the transport", () => {
     });
   });
 
+  test("transport.redact covers the later errors of a caps.connect client", async () => {
+    const { store, caps, connector } = setup();
+    const c = await connector({ url: "https://mcp.example.com/mcp" });
+    await connection(store, c, null, keyed("key-12345"));
+    const server = sessionServer({ unknownSession: 404 });
+    const runtime = runtimeOver(caps, store, async (input, init) => {
+      const message = JSON.parse(String(init.body ?? "{}")) as { id?: number; method?: string };
+      if (message.method !== "tools/list") return server.fetch(input, init);
+      // Status 200, so the fetch does not see an error body.
+      const error = { code: -32001, message: "no key-12345" };
+      return Response.json({ jsonrpc: "2.0", id: message.id, error });
+    });
+    // Two turns share the client; each one's connection redacts what it sent.
+    for (let turn = 0; turn < 2; turn++) {
+      const conn = only(await runtime.runtime({ orgId: ORG }));
+      const client = await runtime.connect(conn);
+      if (turn === 0) closers.unshift(() => client.close());
+      const error = await listToolDefs(client).catch((e: unknown) => e);
+      expect(String(error)).toContain("no key-12345");
+      expect(toUpstreamError(error, conn.transport?.redact).details).toEqual({
+        message: expect.stringContaining("no [redacted]"),
+      });
+    }
+  });
+
   test("two connections never share a client", async () => {
     const { store, caps, connector } = setup();
     const c = await connector({ url: "https://mcp.example.com/mcp" });

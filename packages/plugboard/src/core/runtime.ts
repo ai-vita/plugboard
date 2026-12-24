@@ -23,6 +23,7 @@ import type {
   ConnectionScope,
   ConnectionSecrets,
   Connector,
+  McpClient,
   RuntimeConnection,
 } from "./types.ts";
 import { connectUpstream, createUpstreamFetch } from "./upstream.ts";
@@ -166,7 +167,11 @@ class NameTable {
 interface Source {
   connector: Connector;
   scope: ConnectionScope;
+  /** The redaction of every client that `caps.connect` returned for this connection. */
+  redactors: Set<Redact>;
 }
+
+type Redact = (text: string) => string;
 
 /**
  * What an error text must not show of the credentials a request carried: each value, what follows
@@ -190,6 +195,7 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
   const oauth = createRuntimeOAuth({ config, store, crypto });
   const clients = new ClientCache();
   const sources = new WeakMap<RuntimeConnection, Source>();
+  const redactors = new WeakMap<McpClient, Redact>();
 
   const authRequired = (source: Source, reason: Reason, connectionId?: string) =>
     authRequiredError(config, source, reason, connectionId);
@@ -214,7 +220,7 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
     source: Source,
     row: Connection,
     headers: Record<string, string> = {},
-  ): { fetch: CheckedFetch; redact(text: string): string } {
+  ): { fetch: CheckedFetch; redact: Redact } {
     const names = ["authorization", ...Object.keys(headers)];
     // All of them, not the last request's: a refresh may replace a token while a call still runs.
     const sent = new Set<string>();
@@ -243,7 +249,7 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
     const { connector } = source;
     // Decrypted on first use, so one unreadable row fails its own connection, not the whole run.
     let upstream: ReturnType<typeof createUpstreamFetch> | undefined;
-    let redact = (text: string) => text;
+    let redact: Redact = (text) => text;
     return {
       url: connector.url,
       async fetch(input, init) {
@@ -261,7 +267,7 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
         return upstream(input, init);
       },
       ...(row.authType === "oauth" && { authProvider: oauth.provider(connector, row) }),
-      redact: (text) => redact(text),
+      redact: (text) => [...source.redactors].reduce((out, next) => next(out), redact(text)),
     };
   }
 
@@ -312,7 +318,7 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
       for (const connector of [...connectors].sort(bySlug)) {
         const resolution = resolveConnection(connector, rows, userId, config.connectionModes);
         if (!resolution) continue;
-        const source = { connector, scope: resolution.scope };
+        const source: Source = { connector, scope: resolution.scope, redactors: new Set() };
         connections.push(toRuntimeConnection(source, resolution, () => names));
       }
       const names = new NameTable(connections);
@@ -334,7 +340,7 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
       const row = await store.connections.get(connector.orgId, id);
       if (row?.status !== "active") throw authRequired(source, reasonFor(row), id);
 
-      return clients.get(`${row.id}:${row.credentialsVersion}`, async (track) => {
+      const client = await clients.get(`${row.id}:${row.credentialsVersion}`, async (track) => {
         const headers = headersOf(row);
         const { fetch, redact } = guarded(source, row, headers);
         const credentials =
@@ -342,11 +348,20 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
             ? { authProvider: oauth.provider(connector, row) }
             : headers && { headers };
         try {
-          return await connectUpstream({ config, fetch: track(fetch) }, connector, credentials);
+          const connected = await connectUpstream(
+            { config, fetch: track(fetch) },
+            connector,
+            credentials,
+          );
+          redactors.set(connected, redact);
+          return connected;
         } catch (error) {
           throw upstreamFailure(error, redact);
         }
       });
+      const redact = redactors.get(client);
+      if (redact) source.redactors.add(redact);
+      return client;
     },
   };
 }
