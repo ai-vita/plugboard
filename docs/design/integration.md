@@ -9,7 +9,7 @@ One npm package, `plugboard`, with four subpath exports:
 | `plugboard` | Server core: config, HTTP handler `(Request) => Promise<Response>`, `caps.api.*`, `caps.runtime`, OAuth provider, encryption, curated catalog, MCP gateway, `resolveTier` ([connections.md](connections.md) §3) | MCP SDK v2, undici, ipaddr.js, zod, yaml |
 | `plugboard/drizzle` | Drizzle table definitions for Postgres and MySQL and the `Store` implementation | drizzle-orm (peer) |
 | `plugboard/react` | React hooks over the HTTP API | react (peer) |
-| `plugboard/tanstack-ai` | TanStack harness plugin | `@tanstack/ai-mcp`, `@tanstack/ai-skills`, `@tanstack/ai-harness` (peers) |
+| `plugboard/tanstack-ai` | TanStack harness plugin, `skillSource` ([skills.md](skills.md) §7) | `@tanstack/ai-mcp`, `@tanstack/ai-skills`, `@tanstack/ai-harness` (peers) |
 
 The core must not import TanStack, React or Drizzle. UI components are not in the package; they ship as a shadcn registry ([client.md](client.md) §2), copied into the host with `npx shadcn add`, like Better Auth UI.
 
