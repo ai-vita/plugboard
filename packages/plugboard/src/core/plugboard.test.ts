@@ -740,12 +740,13 @@ describe("plugboard()", () => {
     const c = plugboard(baseConfig());
     expect(c.config.basePath).toBe("/api/plugboard");
     // A table route whose caps.api function no module implements yet; whoever implements
-    // the skills module moves this to another unimplemented route.
-    await expect(c.handler(request("/skills/search?q=pdf", { user: "member" }))).rejects.toThrow(
-      /caps\.api\.skills\.search is not implemented yet/,
+    // the connections module (#32) moves this to another unimplemented route or drops it.
+    await expect(c.handler(request("/connectors/con_1/tools", { user: "member" }))).rejects.toThrow(
+      /caps\.api\.connections\.tools is not implemented yet/,
     );
-    // Whoever implements the skill-sources module (#20) moves this to another unimplemented api.
-    await expect(c.api.skills.search(member, { q: "x" })).rejects.toThrow(/not implemented yet/);
+    await expect(c.api.connections.tools(member, { id: "con_1" })).rejects.toThrow(
+      /not implemented yet/,
+    );
     // A route without a caps.api function and no module route yet.
     await expect(c.handler(request("/mcp", { method: "POST" }))).rejects.toThrow(
       /POST \/mcp \(module gateway\) is not implemented yet/,

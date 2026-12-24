@@ -45,6 +45,8 @@ export interface PlugboardConfig {
   registry?: { enabled?: boolean; url?: string };
   /** Default: the database implementation (skills.md §4). */
   skillFiles?: SkillFiles;
+  /** Skill search on skills.sh (skills.md §3). Default enabled, https://skills.sh. */
+  skillSearch?: { enabled?: boolean; url?: string };
   /** URLs default to https://api.github.com and https://codeload.github.com. */
   github?: { token?: string; apiUrl?: string; codeloadUrl?: string };
   /** runtime.md §4. */
@@ -66,6 +68,7 @@ export interface ResolvedConfig
     | "connectionModes"
     | "registry"
     | "skillFiles"
+    | "skillSearch"
     | "github"
     | "dangerouslyAllowPrivateNetwork"
   > {
@@ -76,6 +79,7 @@ export interface ResolvedConfig
   connectionModes: { shared: boolean; personal: boolean };
   registry: { enabled: boolean; url: string };
   skillFiles: SkillFiles;
+  skillSearch: { enabled: boolean; url: string };
   github: { token?: string; apiUrl: string; codeloadUrl: string };
   dangerouslyAllowPrivateNetwork: boolean;
 }

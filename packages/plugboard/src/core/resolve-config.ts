@@ -11,6 +11,7 @@ import type { SkillFiles } from "./types.ts";
 export const DEFAULT_BASE_PATH = "/api/plugboard";
 export const DEFAULT_APP_NAME = "Plugboard";
 export const DEFAULT_REGISTRY_URL = "https://registry.modelcontextprotocol.io";
+export const DEFAULT_SKILL_SEARCH_URL = "https://skills.sh";
 export const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 export const DEFAULT_GITHUB_CODELOAD_URL = "https://codeload.github.com";
 
@@ -90,6 +91,12 @@ const configSchema = z.strictObject({
     })
     .default({ enabled: true, url: DEFAULT_REGISTRY_URL }),
   skillFiles: skillFilesSchema.optional(),
+  skillSearch: z
+    .strictObject({
+      enabled: z.boolean().default(true),
+      url: httpUrl.default(DEFAULT_SKILL_SEARCH_URL),
+    })
+    .default({ enabled: true, url: DEFAULT_SKILL_SEARCH_URL }),
   github: z
     .strictObject({
       token: z.string().min(1).optional(),

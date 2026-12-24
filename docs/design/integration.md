@@ -68,6 +68,7 @@ interface PlugboardConfig {
   connectionModes?: { shared?: boolean; personal?: boolean };  // default both true; Vita sets personal: false
   registry?: { enabled?: boolean; url?: string };              // default enabled, https://registry.modelcontextprotocol.io
   skillFiles?: SkillFiles;            // default: database implementation (skills.md §4)
+  skillSearch?: { enabled?: boolean; url?: string };           // skill search (skills.md §3); default enabled, https://skills.sh
   github?: { token?: string; apiUrl?: string; codeloadUrl?: string }; // token raises GitHub API limits; URLs default to https://api.github.com and https://codeload.github.com (tests point them at fixtures)
   onToolCall?(event: ToolCallEvent): void | Promise<void>;     // runtime.md §4
   dangerouslyAllowPrivateNetwork?: boolean; // tests only; plugboard() throws if true while NODE_ENV === "production", unless PLUGBOARD_E2E === "1" (security.md §4)

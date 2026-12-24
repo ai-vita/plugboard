@@ -22,9 +22,9 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 | GET | `/oauth/callback` | public | – | `?code&state` → 303 to `returnTo` ([auth.md](auth.md) §1.1) |
 | GET | `/oauth/client.json` | public | – | CIMD document ([auth.md](auth.md) §1.2) |
 | GET | `/skills` | context | `skill.read` | → `{ items: SkillView[] }` (org skills + caller's personal skills) |
-| GET | `/skills/search` | context | `skill.read` | `?q` → `{ items: { name, description, repo, path, installs? }[] }` ([skills.md](skills.md) §3) |
+| GET | `/skills/search` | context | `skill.read` | `?q` → `{ items: { name, repo, skill, installs? }[] }` ([skills.md](skills.md) §3) |
 | POST | `/skills` | context | `skill.*.manage` | `{ scope, files: { path, content }[] }` → `SkillView` (authored) |
-| POST | `/skills/install` | context | `skill.*.manage` | `{ scope, repo, path?, ref? }` or `{ scope, url }` → `SkillView` |
+| POST | `/skills/install` | context | `skill.*.manage` | `{ scope, repo, path? \| skill?, ref? }` or `{ scope, url }` → `SkillView` |
 | POST | `/skills/upload` | context | `skill.*.manage` | multipart `scope`, `file` (zip) → `SkillView` |
 | GET | `/skills/:id` | context | `skill.read` | → `SkillView & { files: { path, size }[] }` |
 | GET | `/skills/:id/files/*path` | context | `skill.read` | → file bytes, served as in [security.md](security.md) §3 |

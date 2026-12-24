@@ -24,3 +24,5 @@
 | D20 | The checked fetch has a fourth purpose, `download`, for archives the caller streams and limits itself; MCP response bodies are streams outside the total timeout ([security.md](security.md) §1) | 2026-12-23 |
 | D21 | `SKILL.md` frontmatter is parsed as YAML 1.2 (core schema) with the `yaml` package, strictly typed; skill files are keyed by skill id, and a path cannot also be a directory ([skills.md](skills.md) §1, §4, §6) | 2026-12-23 |
 | D22 | Registry items build on the host's shadcn primitives through `registryDependencies` and are tested against the example app's copies of them ([client.md](client.md) §2, [testing.md](testing.md) §1) | 2026-12-23 |
+| D23 | Skill search uses skills.sh's keyless `/api/search`, as its CLI does, because the documented API needs a Vercel token; results name a skill, not a folder, so an install can look the folder up by name ([skills.md](skills.md) §3) | 2026-12-24 |
+| D24 | Skill archives are read with `modern-tar` and `yauzl`, in memory, under bounds on the archive as well as the skill; the host's GitHub token is never sent with a download ([skills.md](skills.md) §3, §6) | 2026-12-24 |

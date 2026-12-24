@@ -30,3 +30,5 @@ export type {
 export { startRegistryFixture } from "./registry.ts";
 export type { TarEntry } from "./tar.ts";
 export { tar, tarGz } from "./tar.ts";
+export type { ZipEntry } from "./zip.ts";
+export { ZIP_SYMLINK, zip } from "./zip.ts";
