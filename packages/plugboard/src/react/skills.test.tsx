@@ -162,6 +162,29 @@ describe("useSkillMutations", () => {
     await waitFor(() => expect(result.current.list.data?.[0]?.revision).toBe(2));
   });
 
+  test("writeFile with a base writes only over the version it was made from", async () => {
+    const { result } = await loaded();
+    const write = (path: string, base: string | null) =>
+      act(async () => {
+        await result.current.mutations.writeFile("skl_1", path, "mine", { base });
+      });
+    await write("new.md", null);
+    await expect(write("new.md", null)).rejects.toMatchObject({
+      code: "conflict",
+      message: "new.md already exists",
+    });
+    await expect(write("gone.md", "old")).rejects.toMatchObject({ code: "conflict" });
+    skills.files.skl_1 = { "SKILL.md": "theirs" };
+    await expect(write("SKILL.md", "# pdf-tools\n")).rejects.toMatchObject({ code: "conflict" });
+    await waitFor(() => expect(result.current.file.data?.text).toBe("theirs"));
+    await write("SKILL.md", "theirs");
+    expect(result.current.file.data?.text).toBe("mine");
+    expect(api.callsOf("skills.writeFile").map((c) => c.params.path)).toEqual([
+      "new.md",
+      "SKILL.md",
+    ]);
+  });
+
   test("an empty file can be written", async () => {
     const { result } = await loaded();
     await act(() => result.current.mutations.writeFile("skl_1", "notes/new.md", ""));

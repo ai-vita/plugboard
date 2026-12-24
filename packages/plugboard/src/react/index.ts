@@ -69,6 +69,7 @@ export {
   useSkillMutations,
   useSkillSearch,
   useSkills,
+  type WriteSkillFileOptions,
 } from "./skills.ts";
 export {
   type AccessTokens,
