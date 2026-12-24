@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { createCheckedFetch } from "./checked-fetch.ts";
 import type { ResolvedConfig } from "./config.ts";
 import { isPlugboardError, PlugboardError, ServerFault } from "./errors.ts";
+import { sessionServer } from "./testing/session-server.ts";
 import type { McpClient } from "./types.ts";
 import {
   connectUpstream,
@@ -47,6 +48,16 @@ describe("connectUpstream", () => {
     const echo = tools.find((t) => t.name === "echo");
     expect(echo?.annotations?.readOnlyHint).toBe(true);
     expect(echo?.inputSchema).toMatchObject({ type: "object" });
+  });
+
+  test("lists from the server even while the SDK may still answer from its own cache", async () => {
+    const tools = [{ name: "one", inputSchema: { type: "object" } }];
+    const { fetch } = sessionServer({ unknownSession: 404, tools, ttlMs: 60_000 });
+    client = await connectUpstream({ config, fetch }, { url: "https://mcp.example.com/mcp" });
+    expect(await listToolDefs(client)).toHaveLength(1);
+    tools.push({ name: "two", inputSchema: { type: "object" } });
+    expect((await client.listTools()).tools).toHaveLength(1); // the SDK's cached list
+    expect(await listToolDefs(client)).toHaveLength(2);
   });
 
   test("reports a 401 as unauthorized for an OAuth server", async () => {

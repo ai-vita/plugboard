@@ -4,7 +4,12 @@
 import type { CheckedFetch } from "../types.ts";
 
 /** A 2025-era server: `initialize` starts a session, and an unknown session id is refused. */
-export function sessionServer(options: { unknownSession: 400 | 404; tools?: unknown[] }) {
+export function sessionServer(options: {
+  unknownSession: 400 | 404;
+  tools?: unknown[];
+  /** How long a client may keep the tool list, as servers of spec 2026-07-28 say. */
+  ttlMs?: number;
+}) {
   const live = new Set<string>();
   let count = 0;
   const fetch: CheckedFetch = async (_url, init) => {
@@ -31,7 +36,10 @@ export function sessionServer(options: { unknownSession: 400 | 404; tools?: unkn
     if (message.id === undefined) return new Response(null, { status: 202 });
     if (message.method === "tools/call")
       return answer({ content: [{ type: "text", text: `called in ${session}` }] });
-    return answer({ tools: options.tools ?? [{ name: "echo", inputSchema: { type: "object" } }] });
+    return answer({
+      tools: options.tools ?? [{ name: "echo", inputSchema: { type: "object" } }],
+      ...(options.ttlMs !== undefined && { ttlMs: options.ttlMs }),
+    });
   };
   return { fetch, restart: () => live.clear() };
 }

@@ -166,15 +166,19 @@ export function toToolDef(tool: Tool): ToolDef {
 /** Most pages read from one `tools/list`, so a server cannot keep a listing going forever. */
 const MAX_TOOL_PAGES = 50;
 
-/** Lists every tool of a connected client, following `nextCursor`. */
+/**
+ * Lists every tool of a connected client, following `nextCursor`. Always asks the server: the SDK
+ * keeps a list that came with a `ttlMs` and would answer from it, while a listing here is what
+ * refreshes the tool cache (connections.md §2).
+ */
 export async function listToolDefs(client: McpClient, signal?: AbortSignal): Promise<ToolDef[]> {
   const tools: ToolDef[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_TOOL_PAGES; page++) {
-    const result = await client.listTools(
-      cursor === undefined ? {} : { cursor },
-      signal ? { signal } : undefined,
-    );
+    const result = await client.listTools(cursor === undefined ? {} : { cursor }, {
+      cacheMode: "refresh",
+      ...(signal && { signal }),
+    });
     tools.push(...result.tools.map(toToolDef));
     cursor = result.nextCursor;
     if (!cursor) return tools;
