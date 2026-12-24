@@ -12,7 +12,7 @@ import { authClient } from "@/lib/auth-client";
 const roles = ["owner", "admin", "member"] as const;
 type Role = (typeof roles)[number];
 
-type Invitation = { id: string; organizationName?: string; organizationId: string; role: string };
+type Invitation = { id: string; organizationName: string; role: string };
 
 function slugify(name: string) {
   const base = name
@@ -22,26 +22,30 @@ function slugify(name: string) {
   return `${base || "org"}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function OrgsView() {
+/** `invitationId` comes from an invitation link, `/orgs?invitation=<id>`. */
+export function OrgsView({ invitationId }: { invitationId?: string }) {
   const router = useRouter();
   const { data: session } = authClient.useSession();
   const { data: orgs } = authClient.useListOrganizations();
   const { data: active } = authClient.useActiveOrganization();
-  const [myInvitations, setMyInvitations] = useState<Invitation[]>([]);
+  const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const me = active?.members.find((m) => m.userId === session?.user.id);
   const canManage = me?.role === "owner" || me?.role === "admin";
 
-  async function loadMyInvitations() {
-    const { data } = await authClient.organization.listUserInvitations();
-    setMyInvitations((data ?? []).filter((i) => i.status === "pending"));
-  }
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: load once on mount
+  // Better Auth lists a user's invitations only for a verified email address, and this app sends
+  // no email. The unguessable id in the link proves instead that the invitation reached the user.
   useEffect(() => {
-    void loadMyInvitations();
-  }, []);
+    if (!invitationId) return;
+    authClient.organization.getInvitation({ query: { id: invitationId } }).then(
+      ({ data, error }) => {
+        setInvitation(data);
+        if (error) setError(error.message ?? "Something went wrong");
+      },
+      () => setError("The invitation did not load"),
+    );
+  }, [invitationId]);
 
   /** Runs a Better Auth call, shows its error, and refreshes the server-rendered header. */
   async function run(call: () => Promise<{ error: { message?: string } | null }>) {
@@ -83,33 +87,28 @@ export function OrgsView() {
         </p>
       )}
 
-      {myInvitations.length > 0 && (
+      {invitation && (
         <Card>
           <CardHeader>
-            <CardTitle>Invitations for you</CardTitle>
+            <CardTitle>Invitation for you</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-2">
-            {myInvitations.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between gap-4 text-sm">
-                <span>
-                  {inv.organizationName ?? inv.organizationId} as {inv.role}
-                </span>
-                <Button
-                  size="sm"
-                  onClick={async () => {
-                    if (
-                      await run(() =>
-                        authClient.organization.acceptInvitation({ invitationId: inv.id }),
-                      )
-                    ) {
-                      await loadMyInvitations();
-                    }
-                  }}
-                >
-                  Accept
-                </Button>
-              </div>
-            ))}
+          <CardContent className="flex items-center justify-between gap-4 text-sm">
+            <span>
+              {invitation.organizationName} as {invitation.role}
+            </span>
+            <Button
+              size="sm"
+              onClick={async () => {
+                const { error } = await authClient.organization.acceptInvitation({
+                  invitationId: invitation.id,
+                });
+                // A full load, so that nothing asks for the used invitation again.
+                if (error) setError(error.message ?? "Something went wrong");
+                else window.location.assign("/orgs");
+              }}
+            >
+              Accept
+            </Button>
           </CardContent>
         </Card>
       )}
@@ -212,8 +211,11 @@ export function OrgsView() {
                       .filter((i) => i.status === "pending")
                       .map((i) => (
                         <li key={i.id} className="flex items-center justify-between gap-4">
-                          <span className="text-muted-foreground">
+                          <span className="grid text-muted-foreground">
                             Invited {i.email} as {i.role}
+                            <code className="break-all">
+                              {`${window.location.origin}/orgs?invitation=${i.id}`}
+                            </code>
                           </span>
                           <Button
                             size="sm"
@@ -250,8 +252,8 @@ export function OrgsView() {
                   <Button type="submit">Invite</Button>
                 </form>
                 <p className="text-xs text-muted-foreground">
-                  The example sends no email: the invited user signs up with that address and
-                  accepts the invitation on this page.
+                  The example sends no email: send the link yourself. The invited user signs up with
+                  that address, and then opens the link to accept.
                 </p>
               </>
             )}
