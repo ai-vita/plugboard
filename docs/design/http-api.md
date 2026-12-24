@@ -17,8 +17,8 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 | PUT | `/connectors/:id/policy` | context | `connector.manage` | `Policy` → `Policy` |
 | GET | `/connectors/:id/tools` | context | `connector.read` | `?refresh=1` → `{ tools: (ToolDef & { tier: Tier })[], fetchedAt }` ([connections.md](connections.md) §2) |
 | POST | `/connectors/:id/connect` | context | `connection.*.manage` | `{ scope, returnTo?, headerValues? }` → `{ status: "connected" }` \| `{ status: "redirect", url }` ([auth.md](auth.md) §1.1) |
-| PATCH | `/connectors/:id/connection` | context | `connection.*.manage` | `{ scope, accountLabel }` → connection |
-| DELETE | `/connectors/:id/connection` | context | `connection.*.manage` | `?scope` → 204 (deletes the row and its secrets; no upstream revocation) |
+| PATCH | `/connectors/:id/connection` | context | `connection.*.manage` | `{ scope, accountLabel }` → `ConnectionView` ([connections.md](connections.md) §4) |
+| DELETE | `/connectors/:id/connection` | context | `connection.*.manage` | `?scope` → 204 (deletes the row and its secrets; no upstream revocation; [connections.md](connections.md) §4) |
 | GET | `/oauth/callback` | public | – | `?code&state` → 303 to `returnTo` ([auth.md](auth.md) §1.1) |
 | GET | `/oauth/client.json` | public | – | CIMD document ([auth.md](auth.md) §1.2) |
 | GET | `/skills` | context | `skill.read` | → `{ items: SkillView[] }` (org skills + caller's personal skills) |

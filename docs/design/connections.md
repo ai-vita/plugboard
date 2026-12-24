@@ -38,3 +38,10 @@ Keys of `policy.tools` must be non-empty and contain no NUL (Postgres jsonb cann
 Through the gateway, which cannot pause for approval, Ask relies on the client's own confirmation unless the admin hides Ask tools there ([gateway.md](gateway.md) §4).
 
 Admins set the policy with `PUT /connectors/:id/policy`, which replaces the whole policy (an empty object returns every tool to the rule above); `caps.api.connectors.setPolicy` validates its input itself, because host code calls it without the handler. Unknown tool names in `policy.tools` are kept, so a tool that disappears and comes back keeps its tier. `readOnlyHint` is declared by the server, not verified; it only sets the default and an admin can override it.
+
+## 4. Managing connections
+
+- `DELETE /connectors/:id/connection?scope` disconnects: it deletes the row with its secrets and revokes nothing at the vendor. Runs that start afterwards do not use it, and `caps.connect` fails with `auth_required` for one that already resolved it ([runtime.md](runtime.md) §1). A turn, call or listing that is already in progress may finish with the credentials it has read.
+- `PATCH /connectors/:id/connection` renames: the account label ([auth.md](auth.md) §1.5) is trimmed, a blank one is stored as null, and more than 255 characters or a NUL is `validation`. An OAuth re-connect replaces the label with the vendor's (or null), because the user may have signed in to another account.
+- The `personal` scope always means the caller's own connection, for admins too; no input names another member's. The `shared` scope needs `connection.shared.manage`.
+- A missing connection is `not_found`. Neither operation checks `sharing` or `connectionModes`, so a connection of a scope that was turned off later can still be removed.
