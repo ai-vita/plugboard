@@ -13,7 +13,7 @@ export type {
   Tier,
   ToolDef,
 } from "../core/types.ts";
-export type { ConnectionView, ConnectorView, RegistryResult } from "../core/views.ts";
+export type { ConnectionView, ConnectorView, RegistryResult, TokenView } from "../core/views.ts";
 export type { QueryState } from "./cache.ts";
 export {
   isPlugboardClientError,
@@ -47,3 +47,9 @@ export {
 } from "./connectors.ts";
 export { PlugboardProvider, type PlugboardProviderProps, usePlugboardClient } from "./provider.tsx";
 export type { MutationState, QueryResult } from "./query.ts";
+export {
+  type AccessTokens,
+  type CreateAccessTokenInput,
+  type CreatedAccessToken,
+  useAccessTokens,
+} from "./tokens.ts";

@@ -1,4 +1,13 @@
 {
   "extends": "../tsconfig.base.json",
-  "include": ["registry/**/*.ts", "registry/**/*.tsx"]
+  "compilerOptions": {
+    // Items import what a shadcn host provides: `plugboard/react` and the host's ui primitives.
+    // Here they resolve to the package source and to the example app, the reference host (#11).
+    "paths": {
+      "plugboard/react": ["../packages/plugboard/src/react/index.ts"],
+      "@/components/ui/*": ["../examples/nextjs/src/components/ui/*"],
+      "@/lib/utils": ["../examples/nextjs/src/lib/utils.ts"]
+    }
+  },
+  "include": ["registry/**/*.ts", "registry/**/*.tsx", "vitest.config.ts"]
 }

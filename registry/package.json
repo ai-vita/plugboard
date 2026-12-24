@@ -4,12 +4,19 @@
   "type": "module",
   "scripts": {
     "registry:build": "shadcn build --output public/r",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "devDependencies": {
-    "shadcn": "^4.24.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "^31.3.0",
     "react": "^19.0.0",
-    "typescript": "^7.1.2"
+    "react-dom": "^19.3.1",
+    "shadcn": "^4.24.0",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.10"
   }
 }
