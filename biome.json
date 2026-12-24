@@ -46,6 +46,16 @@
   },
   "overrides": [
     {
+      "includes": ["examples/nextjs/src/components/plugboard-*.tsx"],
+      "linter": {
+        "rules": {
+          "performance": {
+            "noImgElement": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["packages/plugboard/src/core/**", "packages/plugboard/src/index.ts"],
       "linter": {
         "rules": {
