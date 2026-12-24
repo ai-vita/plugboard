@@ -309,6 +309,8 @@ export interface RuntimeConnection {
     fetch: FetchLike;
     /** Runtime-mode auth provider (auth.md §1.4) when auth_type = oauth. */
     authProvider?: RuntimeAuthProvider;
+    /** Removes the credentials that `fetch` sent from an error text, for a client over it. */
+    redact(text: string): string;
   };
   cachedTools: ToolDef[];
   /** resolveTier with this connector's policy. */

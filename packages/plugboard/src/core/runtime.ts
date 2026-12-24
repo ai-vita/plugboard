@@ -211,12 +211,13 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
     headers: Record<string, string> = {},
   ): { fetch: CheckedFetch; redact(text: string): string } {
     const names = ["authorization", ...Object.keys(headers)];
-    let sent: string[] = [];
+    // All of them, not the last request's: a refresh may replace a token while a call still runs.
+    const sent = new Set<string>();
     return {
       async fetch(input, init) {
         if (init.purpose !== "mcp") return deps.fetch(input, init);
         const credentials = credentialsIn(init.headers, names);
-        sent = credentials;
+        for (const credential of credentials) sent.add(credential);
         const response = await deps.fetch(input, init);
         if (response.ok) return response;
         if (response.status === 401) {
@@ -228,7 +229,7 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
         const body = await response.text().catch(() => "");
         return new Response(redactor(credentials)(body), response);
       },
-      redact: (text) => redactor(sent)(text),
+      redact: (text) => redactor([...sent])(text),
     };
   }
 
@@ -237,18 +238,25 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
     const { connector } = source;
     // Decrypted on first use, so one unreadable row fails its own connection, not the whole run.
     let upstream: ReturnType<typeof createUpstreamFetch> | undefined;
+    let redact = (text: string) => text;
     return {
       url: connector.url,
       async fetch(input, init) {
         if (!upstream) {
           // Tagged because this runs inside the SDK of the adapter's client.
           const headers = await ServerFault.tag(() => headersOf(row));
-          const { fetch } = guarded(source, row, headers);
-          upstream = createUpstreamFetch({ fetch }, new URL(connector.url), headers && { headers });
+          const guard = guarded(source, row, headers);
+          redact = guard.redact;
+          upstream = createUpstreamFetch(
+            { fetch: guard.fetch },
+            new URL(connector.url),
+            headers && { headers },
+          );
         }
         return upstream(input, init);
       },
       ...(row.authType === "oauth" && { authProvider: oauth.provider(connector, row) }),
+      redact: (text) => redact(text),
     };
   }
 

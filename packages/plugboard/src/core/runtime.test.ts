@@ -619,6 +619,13 @@ describe("caps.connect and the transport", () => {
     const { transport } = only(await runtime.runtime({ orgId: ORG }));
     expect(transport?.authProvider).toBeUndefined();
     await transport?.fetch("https://mcp.example.com/mcp", { method: "POST" });
+    expect(transport?.redact("no secret here")).toBe("no [redacted] here");
+    // Also a token that a later request has replaced.
+    for (const authorization of ["Bearer first-token", "Bearer second-token"]) {
+      await transport?.fetch(c.url, { method: "POST", headers: { authorization } });
+    }
+    seen.length = 1;
+    expect(transport?.redact("first-token, second-token")).toBe("[redacted], [redacted]");
     await transport?.fetch("https://evil.example.com/mcp", { method: "POST" });
     await transport?.fetch("https://mcp.example.com.evil.com/mcp");
     await transport?.fetch("http://mcp.example.com/mcp");
