@@ -15,6 +15,7 @@ import {
 import type { z } from "zod";
 import type { Api } from "../api.ts";
 import { validateReturnTo } from "../checked-fetch.ts";
+import { connectionRef, manageAction } from "../connection-access.ts";
 import { aad, encryptJson } from "../encrypted.ts";
 import { isPlugboardError, PlugboardError } from "../errors.ts";
 import { connectWithHeaders } from "../headers.ts";
@@ -40,7 +41,6 @@ import { toolRefresh } from "../oauth/limits.ts";
 import type * as s from "../schemas.ts";
 import { updateToolCache } from "../tool-cache.ts";
 import type {
-  Action,
   Connection,
   ConnectionPatch,
   ConnectionScope,
@@ -48,7 +48,6 @@ import type {
   Connector,
   Context,
   McpClient,
-  ResourceRef,
 } from "../types.ts";
 import {
   connectUpstream,
@@ -67,15 +66,6 @@ const MAX_CAS_ATTEMPTS = 10;
 
 /** OAuth error codes are ASCII (RFC 6749 §4.1.2.1); anything else is not reflected back. */
 const OAUTH_ERROR_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
-
-const manageAction = (scope: ConnectionScope): Action =>
-  scope === "shared" ? "connection.shared.manage" : "connection.personal.manage";
-
-const connectionRef = (
-  connectorId: string,
-  scope: ConnectionScope,
-  ownerUserId: string | null,
-): ResourceRef => ({ type: "connection", connectorId, scope, ownerUserId });
 
 function warn(message: string, error: unknown): void {
   const detail = isPlugboardError(error) ? `${error.code}: ${error.message}` : String(error);
