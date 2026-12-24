@@ -83,6 +83,10 @@ function unknownTool(name: string, tools: readonly Offered[]): CallToolResult {
   return toolError(`Unknown tool ${JSON.stringify(shown)}.${hint}`);
 }
 
+/** `result` with every string redacted: a server may repeat a rejected key in a tool's error. */
+const redacted = (result: CallToolResult, redact: (text: string) => string): CallToolResult =>
+  JSON.parse(JSON.stringify(result, (_key, v) => (typeof v === "string" ? redact(v) : v)));
+
 /** The error text a tool reported in its result. */
 const resultText = (result: CallToolResult) =>
   result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
@@ -159,7 +163,7 @@ export function gatewayTools(deps: ModuleDeps, { orgId, userId }: GatewayContext
     const tools = offeredBy(runtime);
     const tool = tools.find((t) => t.name === name);
     if (tool) return tool;
-    // Known, but not offered here: the same answer as for a name that does not exist.
+    // Known, but not offered here: an unknown tool, and no reason to ask the server.
     if (runtime.lookup(name)) return unknownTool(name, tools);
     // Slugs have no "_", so at most one connector can own the name.
     const conn = runtime.connections.find(
@@ -199,9 +203,8 @@ export function gatewayTools(deps: ModuleDeps, { orgId, userId }: GatewayContext
     let result: CallToolResult;
     try {
       const client = await ServerFault.tag(() => deps.runtime.connect(conn));
-      signal.throwIfAborted();
       // With the cached definition, which has no output schema, the SDK does not check the result
-      // against a schema that this shared client may have listed: the caller gets it unchanged.
+      // against a schema that this shared client may have listed: the caller gets it as it is.
       const options = { signal, toolDefinition: def as Tool };
       result = await client.callTool({ name: def.name, arguments: input }, options);
     } catch (thrown) {
@@ -210,9 +213,9 @@ export function gatewayTools(deps: ModuleDeps, { orgId, userId }: GatewayContext
       return failure.result;
     }
     if (result.isError) {
-      // The client gets the tool's own error unchanged; the host hears of a failed call.
-      const reason = new Error(resultText(result));
-      const { event } = toolCallFailure(reason, conn.transport?.redact);
+      // The tool's own error: the client gets all of it, and the host hears of a failed call.
+      if (conn.transport) result = redacted(result, conn.transport.redact);
+      const { event } = toolCallFailure(new Error(resultText(result)));
       await report({ ok: false, error: event });
     } else {
       await report({ ok: true });

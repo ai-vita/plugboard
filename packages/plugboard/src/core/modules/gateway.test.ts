@@ -410,11 +410,12 @@ describe("connections that need the user", () => {
   });
 
   test("a rejected key asks to connect too, and the URL is optional and may be absolute", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const [connectUrl, tail] of [
       [undefined, ""],
       [() => "https://other.example/c", ": https://other.example/c"],
     ] as const) {
-      const { connector, connect, open } = setup({
+      const { connector, connect, open, events } = setup({
         connectUrl,
         fetch: async () => new Response("no", { status: 401 }),
       });
@@ -424,11 +425,15 @@ describe("connections that need the user", () => {
       expect((await call("notion_search")).content).toEqual(
         text(`Connect your Notion account to use this tool${tail}`),
       );
-      // Also when the name first has to be looked for in the live list.
+      expect(events).toHaveLength(1);
+      // Also when the name first has to be looked for in the live list. No tool, so no event.
       expect((await call("notion_other")).content).toEqual(
         text(`Connect your Notion account to use this tool${tail}`),
       );
+      expect(events).toHaveLength(1);
     }
+    // The tools themselves say it, so it is not a warning for the host's log.
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
@@ -553,16 +558,27 @@ describe("failures", () => {
     expect(JSON.stringify([result, events])).not.toContain(KEY);
   });
 
-  test("a tool's own error reaches the client unchanged and the host as a failure", async () => {
-    const own = { content: text("No such page"), isError: true, _meta: { "x.test/a": 1 } };
+  test("a tool's own error reaches the client whole, without the key, and the host", async () => {
+    const own = (key: string) => ({
+      content: text(`No page for ${key}`),
+      structuredContent: { key, found: 0 },
+      isError: true,
+      _meta: { "x.test/a": 1 },
+    });
     const { open, events } = await failing("tools/call", (id) =>
-      Response.json({ jsonrpc: "2.0", id, result: own }),
+      Response.json({ jsonrpc: "2.0", id, result: own(KEY) }),
     );
     const { call } = await open();
-    expect(await call("notion_cached_tool")).toEqual(own);
+    expect(await call("notion_cached_tool")).toEqual(own("[redacted]"));
     expect(events).toMatchObject([
-      { ok: false, error: { code: "upstream_error", message: "No such page" } },
+      { ok: false, error: { code: "upstream_error", message: "No page for [redacted]" } },
     ]);
+  });
+
+  test("a tool that is listed twice is offered once", async () => {
+    const twice = [def("echo", readOnly), def("echo")];
+    const { open } = await failing("nothing", () => new Response(), twice);
+    expect(await (await open()).names()).toEqual(["notion_echo"]);
   });
 
   test("a result is not checked against the output schema of an earlier listing", async () => {
@@ -610,8 +626,12 @@ describe("failures", () => {
     expect(JSON.stringify(events)).not.toContain("ECONNREFUSED");
   });
 
-  test("a client that goes away cancels the upstream call", async () => {
+  test.each(["initialize", "tools/call"])("a client that goes away during %s", async (at) => {
     let started = () => {};
+    let left = () => {};
+    const gone = new Promise<void>((resolve) => {
+      left = resolve;
+    });
     const running = new Promise<void>((resolve) => {
       started = resolve;
     });
@@ -621,9 +641,11 @@ describe("failures", () => {
       fetch: async (input, init) => {
         const { method } = rpc(init);
         methods.push(method);
-        if (method !== "tools/call") return server.fetch(input, init);
+        if (method !== at) return server.fetch(input, init);
         started();
-        return new Promise(() => {});
+        if (at === "tools/call") return new Promise(() => {});
+        await gone;
+        return server.fetch(input, init);
       },
     });
     await connect(await connector({ tools: cached(def("slow", readOnly)) }), null);
@@ -649,7 +671,13 @@ describe("failures", () => {
     response.catch(() => {});
     await running;
     abort.abort();
+    left();
     await vi.waitFor(() => expect(events).toMatchObject([{ ok: false, tool: "slow" }]));
-    await vi.waitFor(() => expect(methods).toContain("notifications/cancelled"));
+    // Cancels the upstream call, or never makes it.
+    if (at === "tools/call") {
+      await vi.waitFor(() => expect(methods).toContain("notifications/cancelled"));
+    } else {
+      expect(methods).not.toContain("tools/call");
+    }
   });
 });
