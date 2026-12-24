@@ -11,8 +11,8 @@ A connector's `sharing` (`shared`, `personal`, `both`) limits which scopes may e
 
 1. If `userId` is set and the personal scope is allowed, and the user's personal connection is `active` → use it.
 2. Else, if the shared scope is allowed and the shared connection is `active` → use it.
-3. Else, if `userId` is set, the personal scope is allowed and the tool cache is not empty → list the cached tools; every call fails with `auth_required` (`needs_reauth` if the user's personal row exists, else `not_connected`; scope `personal`).
-4. Else, if the shared connection exists with `needs_reauth` and the tool cache is not empty → list the cached tools; every call fails with `auth_required` (`needs_reauth`, scope `shared`).
+3. Else, if `userId` is set, the personal scope is allowed and the tool cache is not empty → list the cached tools; every call fails with `auth_required` (`needs_reauth` if the user's personal row has that status, else `not_connected`, which includes a `pending` row of a flow that never finished; scope `personal`).
+4. Else, if the shared scope is allowed, the shared connection exists with `needs_reauth` and the tool cache is not empty → list the cached tools; every call fails with `auth_required` (`needs_reauth`, scope `shared`).
 5. Else the connector contributes nothing.
 
 ## 2. Tool listing and cache

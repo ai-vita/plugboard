@@ -14,26 +14,32 @@ interface Runtime {
 
 interface RuntimeConnection {
   connector: { id: string; slug: string; title: string };
-  connectionId: string | null;
+  connectionId: string | null;        // null when the user has no row yet
+  credentialsVersion: number | null;  // with connectionId, the key for caching clients
+  policy: Policy;                     // the connector's policy, for gatewayAsk (gateway.md §4)
   state: "ready" | "auth_required";
   authRequired?: AuthRequiredDetails; // when state = "auth_required"
   transport?: {                       // when state = "ready"
     url: string;
-    fetch: typeof fetch;              // checked fetch, adds API-key headers when auth_type = headers
+    fetch: FetchLike;                 // the MCP SDK's type; checked fetch, adds API-key headers when auth_type = headers
     authProvider?: RuntimeAuthProvider; // an MCP SDK AuthProvider from createRuntimeOAuth (auth.md §1.4) when auth_type = oauth
   };
   cachedTools: ToolDef[];             // from connections.md §2
   tier(tool: ToolDef): Tier;          // resolveTier with this connector's policy
-  exposedName(serverToolName: string): string; // contracts.md §3
-  noteTools(tools: ToolDef[]): Promise<void>;  // updateToolCache after a live listing (connections.md §2)
+  exposedName(serverToolName: string): string | undefined; // contracts.md §3; undefined = left out, below
+  noteTools(tools: ToolDef[]): Promise<void>;  // updateToolCache after a live listing (connections.md §2); logs a failure, never throws
 }
 ```
 
-`caps.runtime` makes two store reads (the organization's connectors and the caller's connections), so it is cheap to call every turn.
+`caps.runtime` makes two store reads (the organization's connectors and the caller's connections), so it is cheap to call every turn. `connections` is sorted by connector slug, so the order of tools in a prompt is stable. Stored header values are decrypted when a transport first needs them: a row that cannot be decrypted fails its own connection, not the run.
 
-**Tool names.** `caps.runtime` computes exposed names once, over the union of all contributing connectors' cached tools ([contracts.md](contracts.md) §3), and `exposedName` returns from that table. A tool that a live listing returns but the cache lacks gets its plain name (steps 1–3); if that name collides with one already taken, the tool is left out with a logged warning. `lookup` covers exactly the names offered in the current turn or gateway request.
+**Tool names.** `caps.runtime` computes exposed names once, over the union of all contributing connectors' cached tools ([contracts.md](contracts.md) §3), and `exposedName` returns from that table. A tool that a live listing returns but the cache lacks gets its plain name (steps 1–3); if that name collides with one already taken, the tool is left out with a logged warning: `exposedName` returns `undefined` for it, and adapters must not offer it. The same holds for a cached tool whose hashed name clashes ([contracts.md](contracts.md) §3). Asking for a live-only tool's name reserves it, so call `exposedName` only for tools the server listed and the tier does not block. `lookup` covers the names of the current turn or gateway request: every cached tool (Block tools too, so check `tier` before a call) and the live-only tools named so far.
 
-**Clients.** `caps.connect(conn)` returns a connected MCP SDK `Client` for a ready connection (`connectUpstream`, [catalog.md](catalog.md) §2). The transport is built from the store at that moment, so header values are current. Clients are cached per process under `connectionId:credentialsVersion`, closed 10 minutes after last use. A new connect, disconnect or header change increments `credentials_version`, so every process builds a new client on its next use; token refreshes do not change the key, because the runtime provider reads tokens from the store on each request.
+**Clients.** `caps.connect(conn)` returns a connected MCP SDK `Client` for a ready connection (`connectUpstream`, [catalog.md](catalog.md) §2). `conn` must be an object that this instance's `caps.runtime` returned, not a copy. It reads the connection row again, so header values are current, and a connection that was disconnected or marked `needs_reauth` since `caps.runtime` fails with `auth_required`, as an auth-required `conn` does. Any other upstream failure to connect is `upstream_error` (or `blocked_url`); a store or decryption failure propagates as it is. Clients are cached per process under `connectionId:credentialsVersion` (`src/core/client-cache.ts`) and shared by concurrent runs, so callers never close them. They are closed 10 minutes after last use: the last `caps.connect` or the last message sent. So call `caps.connect` before each listing or call instead of keeping a client, and a single call cannot run longer than 10 minutes (the SDK's own request timeout is 60 seconds unless the caller raises it). When the server answers 404 or 400 to a message with a session id, it no longer knows the session (it restarted, for example) and the SDK does not start a new one: that call fails, and the next `caps.connect` builds a new client.
+
+**Errors of a connected client** are the SDK's, so callers map them with `toUpstreamError(error)`: it finds Plugboard's own errors (`auth_required`, `blocked_url`) however deep they are wrapped, turns the rest into `upstream_error`, and throws a store or decryption failure (`ServerFault`) as the server fault it is. A new connect, disconnect or header change increments `credentials_version`, so every process builds a new client on its next use; token refreshes do not change the key, because the runtime provider reads tokens from the store on each request.
+
+**Rejected credentials.** For a connection with `auth_type` `headers` or `none`, a 401 from the connector's endpoint is `auth_required { reason: "needs_reauth" }`, thrown by the connection's fetch, so connecting, listing and calling report it the same way as an OAuth connection's dead grant. The row stays `active`: a 401 from the MCP server does not prove that a key is dead for good, and the next run tries it again. The same fetch redacts credentials from error bodies ([auth.md](auth.md) §2).
 
 ## 2. Harness plugin
 
@@ -42,9 +48,10 @@ interface RuntimeConnection {
 One harness session can be advanced by different members (a Vita task thread), so the plugin resolves everything per turn, never per session. It is a plugin with `lifetime: "turn"`: the harness runs its `setup(ctx)` for each turn, with `ctx.turn` set.
 
 - `orgId = ctx.turn.run.tenantId` (no tenant → no tools, no skills), `userId = ctx.turn.run.user?.id`. Call `caps.runtime({ orgId, userId })`.
-- For each **ready** connection, reuse or create an `@tanstack/ai-mcp` client: `createMCPClient({ transport, toolName: (t) => conn.exposedName(t.name), toolFilter: (t) => conn.tier(t) !== "block", needsApproval: (t) => conn.tier(t) === "ask", name: appName })`. Here `transport` is `new StreamableHTTPClientTransport(url, { fetch: authProvider ? authProvider.wrapFetch(fetch) : fetch, authProvider })`: ai-mcp accepts a ready transport, and its own `{ type: "http" }` config is typed for an `OAuthClientProvider` only, while the runtime gives the SDK's `AuthProvider` (auth.md §1.4). These options exist in ai-mcp 1.5.0, so Plugboard needs no fork of TanStack AI. The plugin caches these clients per process under `connectionId:credentialsVersion:policyHash`.
+- For each **ready** connection, reuse or create an `@tanstack/ai-mcp` client: `createMCPClient({ transport, name: appName })`. Here `transport` is `new StreamableHTTPClientTransport(url, { fetch: authProvider ? authProvider.wrapFetch(fetch) : fetch, authProvider })`: ai-mcp accepts a ready transport, and its own `{ type: "http" }` config is typed for an `OAuthClientProvider` only, while the runtime gives the SDK's `AuthProvider` (auth.md §1.4). The plugin caches these clients per process under `connectionId:credentialsVersion`, and must stop using one when a message with a session id gets a 404 or 400, as `caps.connect` does (§1).
+- Then, on each turn, apply that turn's `conn` to the tools the client lists: leave out a tool whose `conn.tier(t)` is `block` or whose `conn.exposedName(t.name)` is `undefined` (check the tier first), name the rest with `exposedName`, and set `needsApproval` for tier `ask` (the server's name and annotations are in `metadata.mcp`). Do not use ai-mcp's `toolName`, `toolFilter` and `needsApproval` options for this: they are fixed when a client is created, while clients are shared by concurrent turns and names, `lookup` and the policy belong to one turn's runtime.
 - After a ready connection lists live, call `conn.noteTools(defs)` so the tool cache stays current.
-- If connecting or listing a ready connection fails, catch it for that connection only: an auth failure turns it into an auth-required connection; any other error is logged and the connection's cached tools are offered as stubs that fail with the upstream error.
+- If connecting or listing a ready connection fails, catch it for that connection only, and map it with `toUpstreamError` (`src/core/upstream.ts`) before looking at its code, because ai-mcp and the SDK wrap Plugboard's own errors: an `auth_required` turns it into an auth-required connection; any other error is logged and the connection's cached tools are offered as stubs that fail with the upstream error.
 - For each **auth_required** connection, build tools from `cachedTools` with the same naming, filter and approval rules.
 - Wrap every tool's execution. On a core `auth_required` error (or for an auth-required stub), call `ctx.session.authRequired({ connector: slug, url: connectUrl })`, which publishes `harness.auth_required` so the host can show a connect prompt, then throw the harness `AuthRequiredError(slug, connectUrl)` so the tool fails with that message. v1 does not pause the run: the user connects and sends the message again. Call `onToolCall` (§4) after every call.
 - Return the tools and, unless `options.skills === false`, `middleware: [withSkills(skillSource(caps, { orgId, userId }))]` ([skills.md](skills.md) §7).
