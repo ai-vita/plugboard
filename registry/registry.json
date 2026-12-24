@@ -43,7 +43,9 @@
       "name": "plugboard-skill-list",
       "type": "registry:block",
       "title": "Skill list",
-      "description": "Organization and personal skills, with enable, delete and update check.",
+      "description": "Organization and personal skills, with turn on and off, and delete.",
+      "dependencies": ["plugboard"],
+      "registryDependencies": ["button", "card"],
       "files": [
         {
           "path": "registry/plugboard/plugboard-skill-list/plugboard-skill-list.tsx",
@@ -56,6 +58,8 @@
       "type": "registry:block",
       "title": "Skill install",
       "description": "Install a skill from GitHub or from search.",
+      "dependencies": ["plugboard"],
+      "registryDependencies": ["button", "card", "input", "label"],
       "files": [
         {
           "path": "registry/plugboard/plugboard-skill-install/plugboard-skill-install.tsx",
@@ -68,6 +72,8 @@
       "type": "registry:block",
       "title": "Skill upload",
       "description": "Upload a skill as a zip.",
+      "dependencies": ["plugboard"],
+      "registryDependencies": ["button", "card", "input", "label"],
       "files": [
         {
           "path": "registry/plugboard/plugboard-skill-upload/plugboard-skill-upload.tsx",
