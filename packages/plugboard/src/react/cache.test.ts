@@ -118,6 +118,27 @@ test("a failed load is tried again the next time the key is asked for", async ()
   expect(cache.getSnapshot("/a")).toMatchObject({ data: "ok", error: undefined });
 });
 
+describe("set", () => {
+  test("replaces the data and drops the answer of a running load", async () => {
+    const answer = deferred<string>();
+    const cache = new QueryCache(() => answer.promise);
+    const listener = vi.fn();
+    cache.subscribe("/a", listener);
+    const loading = cache.ensure("/a");
+    cache.set("/a", "written");
+    answer.resolve("from before the write");
+    await loading;
+    expect(cache.getSnapshot("/a")).toMatchObject({ data: "written", isFetching: false });
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  test("adds no key that nothing has asked for", () => {
+    const cache = new QueryCache(async () => "");
+    cache.set("/a", "written");
+    expect(cache.size).toBe(0);
+  });
+});
+
 describe("garbage collection", () => {
   test("drops an entry nothing has shown for gcTime and keeps one that is shown again", async () => {
     vi.useFakeTimers();

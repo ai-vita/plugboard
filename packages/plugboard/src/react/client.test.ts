@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { PlugboardError } from "../core/errors.ts";
 import {
   createPlugboardClient,
+  describeError,
   isPlugboardClientError,
   PlugboardClientError,
   queryString,
@@ -50,6 +51,24 @@ describe("createPlugboardClient", () => {
       headers: { accept: "application/json", "content-type": "application/json" },
       body: '{"title":"N"}',
     });
+  });
+
+  test("sends bytes and forms as they are, and reads bytes", async () => {
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(new Uint8Array([255])),
+    );
+    const client = createPlugboardClient({ fetch });
+    const bytes = new Uint8Array([1, 2]);
+    await expect(client.requestBytes("PUT", "/a", { body: bytes })).resolves.toEqual(
+      new Uint8Array([255]),
+    );
+    const form = new FormData();
+    await client.requestBytes("POST", "/b", { body: form });
+    expect(fetch.mock.calls.map(([, init]) => [init?.body, init?.headers])).toEqual([
+      [bytes, { accept: "application/json", "content-type": "application/octet-stream" }],
+      // fetch adds the content type of a form, with its boundary.
+      [form, { accept: "application/json" }],
+    ]);
   });
 
   test("defaults basePath to /api/plugboard and resolves 204 as undefined", async () => {
@@ -130,4 +149,25 @@ describe("createPlugboardClient", () => {
       abort,
     );
   });
+});
+
+test("describeError adds the reason that only the details have", () => {
+  const issues = [{ message: "name is required" }, { message: "name is required" }, {}, null];
+  expect(
+    [
+      new PlugboardClientError("validation", "Invalid SKILL.md", 400, { issues }),
+      new PlugboardClientError("validation", "The name is required", 400, {
+        issues: [{ message: "name is required" }],
+      }),
+      new PlugboardClientError("upstream_error", "GitHub failed", 502, { message: "rate limit" }),
+      new PlugboardClientError("not_found", "Skill not found", 404),
+      new PlugboardClientError("validation", "No details", 400),
+    ].map(describeError),
+  ).toEqual([
+    "Invalid SKILL.md: name is required",
+    "The name is required",
+    "GitHub failed: rate limit",
+    "Skill not found",
+    "No details",
+  ]);
 });

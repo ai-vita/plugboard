@@ -22,3 +22,20 @@ For Notion, then for Linear:
 5. On the connector's page, press **Disconnect**, and ask the question of step 3 again. Expected: the chat shows a link to connect the vendor, and connecting there makes the question work again.
 
 If connecting works but the chat has no working tools of the vendor, look for `[plugboard] could not list the tools` in the server log. A server that answers the newer protocol's probe with 403 or a 5xx status connects on the connector's page and fails in the chat ([design/runtime.md](design/runtime.md) §2); record which server it was.
+
+## Skills with a real model
+
+1. Open **Skills**. Under **Write a skill**, enter the name `release-notes` and the description "How we write release notes. Use it when asked for release notes.", and press **Create**. Expected: the skill's page with a `SKILL.md`.
+2. Replace the last line of `SKILL.md` with "Read references/style.md first. End every release note with the word PLUGBOARD." and press **Save**. Under **New file**, add `references/style.md`, write "One line per change.", and press **Save**.
+3. Open **Chat** and ask: "Write release notes for: fixed the login page, added dark mode". Expected: "Called load_skill" and "Called read_skill_resource", then notes with one line per change that end with PLUGBOARD.
+4. On **Skills**, press **Turn off** next to the skill and ask again. Expected: no skill is loaded.
+
+## Search on skills.sh
+
+The search uses an endpoint that skills.sh does not document ([design/skills.md](design/skills.md) §3), and no test reaches the real one.
+
+1. Open **Skills**, enter `pdf` under **Search skills.sh**, and press **Search**. Expected: results with a name, a repository and a number of installs.
+2. Press **Install** next to one that you trust. Expected: "Installed …", and the skill is in the list with "From GitHub: …".
+3. Open the skill and press **Check for updates**. Expected: "Up to date."
+
+If the search fails, or a result cannot be installed, record the message and the skill's name.

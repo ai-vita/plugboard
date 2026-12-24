@@ -74,6 +74,16 @@ function matchRoute(
   return best;
 }
 
+/** The bytes of a form file. jsdom's Blob is not the one Node's `Response` reads. */
+function readBlob(blob: Blob): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -135,6 +145,24 @@ export function createMockApi(
       } catch (e) {
         return fail("body", e);
       }
+    } else if (spec.body?.type === "multipart") {
+      // The browser adds the content type with its boundary; one set by hand would lack it.
+      if (!(init?.body instanceof FormData) || headers.has("content-type"))
+        return fail("body", new Error("expected a FormData without a content type"));
+      const fields: Record<string, unknown> = {};
+      for (const [name, value] of init.body)
+        fields[name] = typeof value === "string" ? value : await readBlob(value);
+      try {
+        body = spec.body.schema.parse(fields);
+      } catch (e) {
+        return fail("body", e);
+      }
+    } else if (spec.body?.type === "bytes") {
+      if (headers.get("content-type") !== "application/octet-stream")
+        return fail("content type", new Error(String(headers.get("content-type"))));
+      // Not instanceof: jsdom and Node, whose TextEncoder this is, have a Uint8Array each.
+      if (!ArrayBuffer.isView(init?.body)) return fail("body", new Error("expected bytes"));
+      body = init.body;
     } else if (init?.body !== undefined && init.body !== null) {
       return fail("body", new Error("the route takes no body"));
     }
@@ -164,6 +192,10 @@ export function createMockApi(
       const checked = spec.response.schema.safeParse(result);
       if (!checked.success) problems.push(`${label}: response: ${checked.error.message}`);
       return json(result);
+    }
+    if (spec.response.type === "bytes") {
+      if (!ArrayBuffer.isView(result)) problems.push(`${label}: answered no bytes`);
+      return new Response(result as Uint8Array<ArrayBuffer>);
     }
     problems.push(`${label}: the mock does not serve ${spec.response.type} responses`);
     return new Response(null, { status: 500 });

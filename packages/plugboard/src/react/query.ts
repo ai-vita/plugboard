@@ -13,9 +13,13 @@ export interface QueryResult<T> extends QueryState<T> {
 
 /**
  * Reads `key` (a GET path with its query string, relative to `basePath`) from the provider's
- * cache and loads it when needed. A null key disables the query.
+ * cache and loads it when needed. A null key disables the query. With `reload`, a component that
+ * starts to show the key loads it again even when the cache has it.
  */
-export function useApiQuery<T>(key: string | null): QueryResult<T> {
+export function useApiQuery<T>(
+  key: string | null,
+  { reload = false }: { reload?: boolean } = {},
+): QueryResult<T> {
   const { cache } = usePlugboardContext();
   const subscribe = useCallback(
     (listener: () => void) => (key === null ? () => {} : cache.subscribe(key, listener)),
@@ -28,8 +32,8 @@ export function useApiQuery<T>(key: string | null): QueryResult<T> {
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
-    if (key !== null) void cache.ensure(key);
-  }, [cache, key]);
+    if (key !== null) void (reload ? cache.refetch(key) : cache.ensure(key));
+  }, [cache, key, reload]);
 
   const refetch = useCallback(
     () => (key === null ? Promise.resolve() : cache.refetch(key)),

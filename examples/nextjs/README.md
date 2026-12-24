@@ -1,6 +1,6 @@
 # Plugboard example app
 
-A Next.js host app for Plugboard: Better Auth (email and password, organizations), Drizzle on PGlite, Plugboard, and a TanStack AI chat with the organization's connectors. It runs with no other services. The design is in [`docs/design/example.md`](../../docs/design/example.md).
+A Next.js host app for Plugboard: Better Auth (email and password, organizations), Drizzle on PGlite, Plugboard, and a TanStack AI chat with the organization's connectors and skills. It runs with no other services. The design is in [`docs/design/example.md`](../../docs/design/example.md).
 
 ## Run it
 
@@ -12,14 +12,14 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:3000, sign up, create an organization, add a connector, and chat. Data is kept in `examples/nextjs/.data/`; delete that folder to start over.
+Open http://localhost:3000, sign up, create an organization, add a connector or a skill, and chat. Data is kept in `examples/nextjs/.data/`; delete that folder to start over.
 
 ## Model
 
 Without configuration, the chat uses a scripted model:
 
 - `/call <tool> <json args>` calls a tool, for example `/call linear_list_issues {}`; the connector's page shows the start of its tool names
-- `/skill <name>` loads a skill (once skills exist)
+- `/skill <name>` loads a skill
 - anything else is echoed back
 
 To use a real model, copy `.env.example` to `.env.local` and set `PLUGBOARD_MODEL` (`anthropic:<model>` or `openai:<model>`) and the provider's API key. `PLUGBOARD_FAKE_MODEL=1` forces the scripted model.
@@ -30,9 +30,10 @@ To use a real model, copy `.env.example` to `.env.local` and set `PLUGBOARD_MODE
 - `src/app/api/plugboard/[...path]/route.ts`: the HTTP handler
 - `src/lib/schema.ts`: Plugboard's tables, in this app's migrations
 - `src/lib/auth.ts`: deletes Plugboard's data of a deleted organization or a removed member
-- `src/lib/harness.ts`: `plugboardPlugin`, which gives each chat turn the connectors of its organization and member
+- `src/lib/harness.ts`: `plugboardPlugin`, which gives each chat turn the connectors and skills of its organization and member
 - `src/app/(app)/chat/`: the approval of Ask tools, and the prompt to connect an account
 - `src/app/(app)/connectors/`: pages on the hooks of `plugboard/react`
+- `src/app/(app)/skills/`: pages of the registry's skill items, which are copied unchanged into `src/components/plugboard-*.tsx`
 
 ## Production build
 
@@ -41,7 +42,7 @@ To use a real model, copy `.env.example` to `.env.local` and set `PLUGBOARD_MODE
 ## Tests
 
 - `pnpm test`: unit tests
-- `pnpm e2e` in the repository root: Playwright against a production build on port 3100, with MCP servers from `packages/fixtures`. Install the browser once with `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium`.
+- `pnpm e2e` in the repository root: Playwright against a production build on port 3100, with MCP servers and a stand-in for GitHub from `packages/fixtures`. Install the browser once with `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium`.
 
 ## Connectors on http://localhost
 

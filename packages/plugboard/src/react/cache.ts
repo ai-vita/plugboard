@@ -134,6 +134,19 @@ export class QueryCache {
   }
 
   /**
+   * Gives a key that is in the cache the data a mutation just wrote, as if it had been loaded,
+   * so nothing shows the old data until a reload.
+   */
+  set(key: string, data: unknown): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    entry.generation++;
+    entry.inFlight = null;
+    entry.fresh = true;
+    this.setState(entry, { data, error: undefined, isLoading: false, isFetching: false });
+  }
+
+  /**
    * Marks matching keys stale. Keys a component shows load again at once; a request already
    * running for them is superseded, so its answer, which may predate the change, is dropped.
    */
