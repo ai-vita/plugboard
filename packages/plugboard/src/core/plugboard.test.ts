@@ -736,13 +736,11 @@ describe("plugboard()", () => {
     expect(() => plugboard({ ...baseConfig(), secret: "short" })).toThrow(PlugboardConfigError);
   });
 
-  test("wires the real module stubs: unimplemented work throws only where it is called", async () => {
+  test("wires the real modules", async () => {
     const c = plugboard(baseConfig());
     expect(c.config.basePath).toBe("/api/plugboard");
-    // A route without a caps.api function and no module route yet.
-    await expect(c.handler(request("/mcp", { method: "POST" }))).rejects.toThrow(
-      /POST \/mcp \(module gateway\) is not implemented yet/,
-    );
+    // A route without a caps.api function: the gateway, which wants a token.
+    expect((await c.handler(request("/mcp", { method: "POST" }))).status).toBe(401);
     // The runtime is reached through caps.
     expect((await c.runtime({ orgId: "org_a" })).connections).toEqual([]);
     // Errors that are not PlugboardErrors still answer 401 first when there is no context.
