@@ -85,7 +85,9 @@
       "name": "plugboard-skill-editor",
       "type": "registry:block",
       "title": "Skill editor",
-      "description": "File tree and text editor for a skill.",
+      "description": "File tree and text editor for a skill, with the update check of a GitHub skill, and a form that writes a new skill.",
+      "dependencies": ["plugboard"],
+      "registryDependencies": ["button", "card", "input", "label", "textarea"],
       "files": [
         {
           "path": "registry/plugboard/plugboard-skill-editor/plugboard-skill-editor.tsx",
