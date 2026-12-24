@@ -9,7 +9,7 @@ import { assertAllowedUrl } from "../checked-fetch.ts";
 import { connectorView } from "../connector-view.ts";
 import { aad, encryptJson } from "../encrypted.ts";
 import { isPlugboardError, PlugboardError } from "../errors.ts";
-import { isReservedHeaderName } from "../headers.ts";
+import { checkHeaders } from "../header-declarations.ts";
 import type { Module, ModuleDeps } from "../module.ts";
 import type * as s from "../schemas.ts";
 import { defaultSlug, isValidSlug, uniqueSlug } from "../tool-names.ts";
@@ -19,7 +19,6 @@ import type {
   ConnectorClient,
   ConnectorPatch,
   Context,
-  HeaderDecl,
   NewConnector,
   Sharing,
 } from "../types.ts";
@@ -34,12 +33,6 @@ const DESCRIPTION_MAX = 10_000;
 /** How often a default slug is chosen again when a concurrent install took it first. */
 const SLUG_ATTEMPTS = 5;
 
-interface Issue {
-  path: (string | number)[];
-  code: string;
-  message: string;
-}
-
 function invalid(path: string, code: string, message: string): PlugboardError<"validation"> {
   return new PlugboardError("validation", message, { issues: [{ path: [path], code, message }] });
 }
@@ -48,42 +41,6 @@ function invalid(path: string, code: string, message: string): PlugboardError<"v
 function clip(text: string, max: number): string {
   const chars = Array.from(text);
   return chars.length <= max ? text : chars.slice(0, max).join("");
-}
-
-/** An RFC 9110 field name. */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-
-/**
- * Header declarations come from admins and from registry publishers, and #6 and the runtime build
- * real headers from them, so they are checked before they are stored (catalog.md §2.1).
- */
-function checkHeaders(headers: readonly HeaderDecl[] | null | undefined): HeaderDecl[] | null {
-  if (!headers) return null;
-  const issues: Issue[] = [];
-  const seen = new Set<string>();
-  headers.forEach((h, i) => {
-    const issue = (code: string, message: string) =>
-      issues.push({ path: ["headers", i, "name"], code, message });
-    const lower = h.name.toLowerCase();
-    if (!HEADER_NAME.test(h.name)) issue("invalid_header_name", `"${h.name}" is not a header name`);
-    else if (isReservedHeaderName(h.name))
-      issue("reserved_header", `${h.name} is set by Plugboard`);
-    else if (seen.has(lower)) issue("duplicate_header", `${h.name} is declared twice`);
-    seen.add(lower);
-    for (const [, variable] of (h.value ?? "").matchAll(/\{([^{}]*)\}/g)) {
-      if (!h.variables || !Object.hasOwn(h.variables, variable as string)) {
-        issues.push({
-          path: ["headers", i, "value"],
-          code: "undeclared_variable",
-          message: `{${variable}} is not declared in variables`,
-        });
-      }
-    }
-  });
-  if (issues.length > 0) {
-    throw new PlugboardError("validation", "invalid header declarations", { issues });
-  }
-  return structuredClone([...headers]);
 }
 
 /** `caps.api` callers skip the route schemas, so an explicit slug is checked here too. */

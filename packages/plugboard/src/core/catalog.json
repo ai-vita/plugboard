@@ -1,1 +1,385 @@
-[]
+[
+  {
+    "id": "notion",
+    "title": "Notion",
+    "description": "Search, read and edit pages and databases in a Notion workspace.",
+    "url": "https://mcp.notion.com/mcp",
+    "homepage": "https://www.notion.so",
+    "auth": "oauth",
+    "tags": ["docs", "wiki", "productivity"]
+  },
+  {
+    "id": "linear",
+    "title": "Linear",
+    "description": "Find, create and update Linear issues, projects and comments.",
+    "url": "https://mcp.linear.app/mcp",
+    "iconUrl": "https://linear.app/favicon.ico",
+    "homepage": "https://linear.app",
+    "auth": "oauth",
+    "tags": ["issues", "project-management"]
+  },
+  {
+    "id": "asana",
+    "title": "Asana",
+    "description": "Read and manage Asana tasks, projects and goals.",
+    "url": "https://mcp.asana.com/v2/mcp",
+    "iconUrl": "https://asana.com/favicon.ico",
+    "homepage": "https://asana.com",
+    "auth": "oauth",
+    "requiresPreregisteredClient": true,
+    "tags": ["tasks", "project-management"]
+  },
+  {
+    "id": "sentry",
+    "title": "Sentry",
+    "description": "Look up Sentry issues, errors, releases and performance data.",
+    "url": "https://mcp.sentry.dev/mcp",
+    "iconUrl": "https://sentry.io/favicon.ico",
+    "homepage": "https://sentry.io",
+    "auth": "oauth",
+    "tags": ["monitoring", "errors", "developer"]
+  },
+  {
+    "id": "stripe",
+    "title": "Stripe",
+    "description": "Query and manage Stripe customers, payments, invoices and products.",
+    "url": "https://mcp.stripe.com",
+    "iconUrl": "https://stripe.com/favicon.ico",
+    "homepage": "https://stripe.com",
+    "auth": "oauth",
+    "tags": ["payments", "finance"]
+  },
+  {
+    "id": "hubspot",
+    "title": "HubSpot",
+    "description": "Read and update HubSpot CRM contacts, companies and deals.",
+    "url": "https://mcp.hubspot.com",
+    "iconUrl": "https://www.hubspot.com/favicon.ico",
+    "homepage": "https://www.hubspot.com",
+    "auth": "oauth",
+    "requiresPreregisteredClient": true,
+    "tags": ["crm", "sales", "marketing"]
+  },
+  {
+    "id": "github",
+    "title": "GitHub",
+    "description": "Work with GitHub repositories, issues, pull requests and Actions.",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "iconUrl": "https://github.com/favicon.ico",
+    "homepage": "https://github.com",
+    "auth": "oauth",
+    "requiresPreregisteredClient": true,
+    "tags": ["code", "developer", "issues"]
+  },
+  {
+    "id": "cloudflare-docs",
+    "title": "Cloudflare Docs",
+    "description": "Search Cloudflare's developer documentation.",
+    "url": "https://docs.mcp.cloudflare.com/mcp",
+    "iconUrl": "https://developers.cloudflare.com/favicon.ico",
+    "homepage": "https://developers.cloudflare.com",
+    "auth": "none",
+    "tags": ["docs", "developer"]
+  },
+  {
+    "id": "cloudflare-bindings",
+    "title": "Cloudflare Workers Bindings",
+    "description": "Manage Workers, KV, R2, D1 and other resources in a Cloudflare account.",
+    "url": "https://bindings.mcp.cloudflare.com/mcp",
+    "iconUrl": "https://www.cloudflare.com/favicon.ico",
+    "homepage": "https://www.cloudflare.com",
+    "auth": "oauth",
+    "tags": ["cloud", "developer"]
+  },
+  {
+    "id": "vercel",
+    "title": "Vercel",
+    "description": "Inspect Vercel projects, deployments and logs, and search Vercel's docs.",
+    "url": "https://mcp.vercel.com",
+    "iconUrl": "https://vercel.com/favicon.ico",
+    "homepage": "https://vercel.com",
+    "auth": "oauth",
+    "tags": ["cloud", "deployments", "developer"]
+  },
+  {
+    "id": "supabase",
+    "title": "Supabase",
+    "description": "Manage Supabase projects, databases, edge functions and branches.",
+    "url": "https://mcp.supabase.com/mcp",
+    "homepage": "https://supabase.com",
+    "auth": "oauth",
+    "tags": ["database", "developer"]
+  },
+  {
+    "id": "neon",
+    "title": "Neon",
+    "description": "Manage Neon Postgres projects and branches and run SQL.",
+    "url": "https://mcp.neon.tech/mcp",
+    "iconUrl": "https://neon.com/favicon.ico",
+    "homepage": "https://neon.com",
+    "auth": "oauth",
+    "tags": ["database", "postgres", "developer"]
+  },
+  {
+    "id": "paypal",
+    "title": "PayPal",
+    "description": "Work with PayPal invoices, orders, payments and disputes.",
+    "url": "https://mcp.paypal.com/mcp",
+    "iconUrl": "https://www.paypal.com/favicon.ico",
+    "homepage": "https://www.paypal.com",
+    "auth": "oauth",
+    "tags": ["payments", "finance"]
+  },
+  {
+    "id": "square",
+    "title": "Square",
+    "description": "Work with Square payments, orders, catalog and customers.",
+    "url": "https://mcp.squareup.com/mcp",
+    "iconUrl": "https://squareup.com/favicon.ico",
+    "homepage": "https://squareup.com",
+    "auth": "oauth",
+    "tags": ["payments", "commerce"]
+  },
+  {
+    "id": "intercom",
+    "title": "Intercom",
+    "description": "Search Intercom conversations, contacts and help center content.",
+    "url": "https://mcp.intercom.com/mcp",
+    "homepage": "https://www.intercom.com",
+    "auth": "oauth",
+    "tags": ["support", "customers"]
+  },
+  {
+    "id": "monday",
+    "title": "monday.com",
+    "description": "Read and update monday.com boards, items and updates.",
+    "url": "https://mcp.monday.com/mcp",
+    "iconUrl": "https://monday.com/favicon.ico",
+    "homepage": "https://monday.com",
+    "auth": "oauth",
+    "tags": ["project-management", "tasks"]
+  },
+  {
+    "id": "webflow",
+    "title": "Webflow",
+    "description": "Manage Webflow sites, pages and CMS collections.",
+    "url": "https://mcp.webflow.com/mcp",
+    "iconUrl": "https://webflow.com/favicon.ico",
+    "homepage": "https://webflow.com",
+    "auth": "oauth",
+    "tags": ["website", "cms"]
+  },
+  {
+    "id": "canva",
+    "title": "Canva",
+    "description": "Search, create and export Canva designs.",
+    "url": "https://mcp.canva.com/mcp",
+    "iconUrl": "https://www.canva.com/favicon.ico",
+    "homepage": "https://www.canva.com",
+    "auth": "oauth",
+    "tags": ["design"]
+  },
+  {
+    "id": "figma",
+    "title": "Figma",
+    "description": "Read Figma designs, components and variables for code generation.",
+    "url": "https://mcp.figma.com/mcp",
+    "iconUrl": "https://www.figma.com/favicon.ico",
+    "homepage": "https://www.figma.com",
+    "auth": "oauth",
+    "tags": ["design", "developer"]
+  },
+  {
+    "id": "box",
+    "title": "Box",
+    "description": "Search and read files and folders in Box.",
+    "url": "https://mcp.box.com",
+    "iconUrl": "https://www.box.com/favicon.ico",
+    "homepage": "https://www.box.com",
+    "auth": "oauth",
+    "requiresPreregisteredClient": true,
+    "tags": ["files", "storage"]
+  },
+  {
+    "id": "context7",
+    "title": "Context7",
+    "description": "Up-to-date library and framework documentation for coding agents.",
+    "url": "https://mcp.context7.com/mcp",
+    "iconUrl": "https://context7.com/favicon.ico",
+    "homepage": "https://context7.com",
+    "auth": "none",
+    "tags": ["docs", "developer"]
+  },
+  {
+    "id": "deepwiki",
+    "title": "DeepWiki",
+    "description": "Ask questions about public GitHub repositories and read their generated docs.",
+    "url": "https://mcp.deepwiki.com/mcp",
+    "homepage": "https://deepwiki.com",
+    "auth": "none",
+    "tags": ["docs", "code", "developer"]
+  },
+  {
+    "id": "hugging-face",
+    "title": "Hugging Face",
+    "description": "Search models, datasets, Spaces and papers on the Hugging Face Hub.",
+    "url": "https://huggingface.co/mcp",
+    "iconUrl": "https://huggingface.co/favicon.ico",
+    "homepage": "https://huggingface.co",
+    "auth": "none",
+    "tags": ["ai", "models", "developer"]
+  },
+  {
+    "id": "exa",
+    "title": "Exa",
+    "description": "Web search and page contents from Exa's search engine.",
+    "url": "https://mcp.exa.ai/mcp",
+    "iconUrl": "https://exa.ai/favicon.ico",
+    "homepage": "https://exa.ai",
+    "auth": "none",
+    "tags": ["search", "web"]
+  },
+  {
+    "id": "netlify",
+    "title": "Netlify",
+    "description": "Create, deploy and manage Netlify sites.",
+    "url": "https://netlify-mcp.netlify.app/mcp",
+    "iconUrl": "https://www.netlify.com/favicon.ico",
+    "homepage": "https://www.netlify.com",
+    "auth": "oauth",
+    "tags": ["cloud", "deployments", "developer"]
+  },
+  {
+    "id": "clickup",
+    "title": "ClickUp",
+    "description": "Read and manage ClickUp tasks, lists and docs.",
+    "url": "https://mcp.clickup.com/mcp",
+    "iconUrl": "https://clickup.com/favicon.ico",
+    "homepage": "https://clickup.com",
+    "auth": "oauth",
+    "tags": ["tasks", "project-management"]
+  },
+  {
+    "id": "airtable",
+    "title": "Airtable",
+    "description": "Read and update records in Airtable bases.",
+    "url": "https://mcp.airtable.com/mcp",
+    "iconUrl": "https://www.airtable.com/favicon.ico",
+    "homepage": "https://www.airtable.com",
+    "auth": "oauth",
+    "tags": ["database", "spreadsheet"]
+  },
+  {
+    "id": "microsoft-learn",
+    "title": "Microsoft Learn",
+    "description": "Search Microsoft's official documentation and code samples.",
+    "url": "https://learn.microsoft.com/api/mcp",
+    "iconUrl": "https://learn.microsoft.com/favicon.ico",
+    "homepage": "https://learn.microsoft.com",
+    "auth": "none",
+    "tags": ["docs", "developer"]
+  },
+  {
+    "id": "aws-knowledge",
+    "title": "AWS Knowledge",
+    "description": "Search AWS documentation, guidance and regional availability.",
+    "url": "https://knowledge-mcp.global.api.aws",
+    "iconUrl": "https://aws.amazon.com/favicon.ico",
+    "homepage": "https://aws.amazon.com",
+    "auth": "none",
+    "tags": ["docs", "cloud", "developer"]
+  },
+  {
+    "id": "posthog",
+    "title": "PostHog",
+    "description": "Query PostHog analytics, feature flags, experiments and errors.",
+    "url": "https://mcp.posthog.com/mcp",
+    "homepage": "https://posthog.com",
+    "auth": "oauth",
+    "tags": ["analytics", "developer"]
+  },
+  {
+    "id": "amplitude",
+    "title": "Amplitude",
+    "description": "Query Amplitude charts, dashboards and experiments.",
+    "url": "https://mcp.amplitude.com/mcp",
+    "iconUrl": "https://amplitude.com/favicon.ico",
+    "homepage": "https://amplitude.com",
+    "auth": "oauth",
+    "tags": ["analytics"]
+  },
+  {
+    "id": "miro",
+    "title": "Miro",
+    "description": "Read and create content on Miro boards.",
+    "url": "https://mcp.miro.com/",
+    "iconUrl": "https://miro.com/favicon.ico",
+    "homepage": "https://miro.com",
+    "auth": "oauth",
+    "tags": ["whiteboard", "design"]
+  },
+  {
+    "id": "attio",
+    "title": "Attio",
+    "description": "Search and update Attio CRM records, lists and notes.",
+    "url": "https://mcp.attio.com/mcp",
+    "iconUrl": "https://attio.com/favicon.ico",
+    "homepage": "https://attio.com",
+    "auth": "oauth",
+    "tags": ["crm", "sales"]
+  },
+  {
+    "id": "gitlab",
+    "title": "GitLab",
+    "description": "Work with GitLab projects, issues and merge requests.",
+    "url": "https://gitlab.com/api/v4/mcp",
+    "iconUrl": "https://about.gitlab.com/favicon.ico",
+    "homepage": "https://about.gitlab.com",
+    "auth": "oauth",
+    "tags": ["code", "developer", "issues"]
+  },
+  {
+    "id": "render",
+    "title": "Render",
+    "description": "Manage Render services, deploys, logs and databases.",
+    "url": "https://mcp.render.com/mcp",
+    "homepage": "https://render.com",
+    "auth": "headers",
+    "headers": [
+      {
+        "name": "Authorization",
+        "description": "A Render API key",
+        "value": "Bearer {api_key}",
+        "variables": {
+          "api_key": {
+            "description": "Render API key from Account Settings",
+            "isSecret": true
+          }
+        }
+      }
+    ],
+    "tags": ["cloud", "deployments", "developer"]
+  },
+  {
+    "id": "postman",
+    "title": "Postman",
+    "description": "Work with Postman workspaces, collections and APIs.",
+    "url": "https://mcp.postman.com/mcp",
+    "homepage": "https://www.postman.com",
+    "auth": "headers",
+    "headers": [
+      {
+        "name": "Authorization",
+        "description": "A Postman API key",
+        "value": "Bearer {api_key}",
+        "variables": {
+          "api_key": {
+            "description": "Postman API key",
+            "isSecret": true
+          }
+        }
+      }
+    ],
+    "tags": ["api", "developer"]
+  }
+]

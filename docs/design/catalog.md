@@ -16,11 +16,15 @@ The host can add, override or disable curated entries (`config.catalog`).
 
 1. The URL is https and passes the SSRF policy.
 2. An MCP `initialize` with no credentials returns 200 (`auth: "none"`), or 401.
-3. On 401 with `auth: "oauth"`: protected-resource metadata (RFC 9728, from `WWW-Authenticate` or the well-known URL) and authorization-server metadata resolve. Record whether the server advertises `client_id_metadata_document_supported` or a `registration_endpoint`; if neither, the entry must set `requiresPreregisteredClient: true`.
-4. On 401 with `auth: "headers"`: the entry declares `headers`.
+3. On 401 with `auth: "oauth"`: protected-resource metadata (RFC 9728, from `WWW-Authenticate` or the well-known URL) and authorization-server metadata resolve. Record whether the server advertises `client_id_metadata_document_supported` or a `registration_endpoint`; if neither, the entry must set `requiresPreregisteredClient: true`. The checks the connect flow would fail on also fail here: protected-resource metadata for another resource, and an authorization server without the `code` response type or, when it lists PKCE methods, without `S256`.
+4. On 401 with `auth: "headers"`: the entry declares `headers`. Only such an entry may declare headers, because a 401 with declared headers always connects with API-key headers (§2), and the declarations must pass the checks of an install (§2.1, `checkHeaders` in `src/core/header-declarations.ts`).
 5. `iconUrl`, when set, answers 200 with an image content type.
 
 A real sign-in to each vendor is a manual owner check ([testing.md](testing.md) §4).
+
+The script is `packages/plugboard/scripts/catalog-check.ts`, outside the package build. Every request goes through the checked fetch, and the `initialize` is cut off after 30 seconds. With ids it checks only those entries (an unknown id is an error). It prints one block per entry (`ok` or `FAIL`, the id and URL, what each step found, then the errors) and exits 0 when every checked entry passes, 1 when one fails, 2 for a usage or catalog error. A `requiresPreregisteredClient: true` on a server that advertises CIMD or DCR is printed as a note, not an error, because a vendor may restrict registration it advertises. `--catalog <file>` checks another JSON file (a relative path is resolved from `packages/plugboard`, where pnpm runs the script), `--dangerously-allow-private-network` allows http and private addresses ([security.md](security.md) §4), so the tests run the whole command against the fixture servers, and `--` ends the options.
+
+The unit tests stay offline, so the real check runs in the Catalog check workflow (`.github/workflows/catalog.yml`): on every pull request that changes `catalog.json`, the script or the code it runs through (the checked fetch, `upstream.ts`, the catalog loader, the lockfile), and by hand for chosen ids. A pull request that finds an entry no longer passing fixes or removes it.
 
 ### 1.2 Registry search
 

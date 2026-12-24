@@ -15,7 +15,8 @@
     "build": "pnpm -r --if-present build",
     "registry:build": "pnpm --filter @ai-vita/plugboard-registry registry:build",
     "dev": "pnpm --filter @ai-vita/plugboard-example dev",
-    "e2e": "pnpm --filter @ai-vita/plugboard-example e2e"
+    "e2e": "pnpm --filter @ai-vita/plugboard-example e2e",
+    "catalog:check": "pnpm --filter plugboard catalog:check"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.0",

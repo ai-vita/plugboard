@@ -52,7 +52,8 @@
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:mysql": "vitest run src/drizzle/store.mysql.test.ts"
+    "test:mysql": "vitest run src/drizzle/store.mysql.test.ts",
+    "catalog:check": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/catalog-check-cli.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
