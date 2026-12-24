@@ -28,7 +28,7 @@ All paths are relative to `basePath` (default `/api/plugboard`). Bodies are JSON
 | POST | `/skills/upload` | context | `skill.*.manage` | multipart `scope`, `file` (zip) → `SkillView` |
 | GET | `/skills/:id` | context | `skill.read` | → `SkillView & { files: { path, size }[] }` |
 | GET | `/skills/:id/files/*path` | context | `skill.read` | → file bytes, served as in [security.md](security.md) §3 |
-| PUT | `/skills/:id/files/*path` | context | `skill.*.manage` | raw bytes → 204; rewriting `SKILL.md` re-validates and updates name and description |
+| PUT | `/skills/:id/files/*path` | context | `skill.*.manage` | raw bytes → 204; rewriting `SKILL.md` re-validates and updates name and description; `?revision` writes only while the skill has that `revision`, else `conflict` ([skills.md](skills.md) §4) |
 | DELETE | `/skills/:id/files/*path` | context | `skill.*.manage` | → 204; `SKILL.md` cannot be deleted |
 | PATCH | `/skills/:id` | context | `skill.*.manage` | `{ enabled }` → `SkillView` |
 | DELETE | `/skills/:id` | context | `skill.*.manage` | → 204 |

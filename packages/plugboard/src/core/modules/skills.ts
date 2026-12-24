@@ -18,6 +18,7 @@ import {
   skillScope,
   toSkillView,
 } from "../skill-package.ts";
+import { staleSkill } from "../store.ts";
 import type { Skill, SkillPatch } from "../types.ts";
 
 /**
@@ -91,6 +92,8 @@ export const skillsModule: Module = {
               limit: SKILL_LIMITS.fileBytes,
             });
           }
+
+          if (input.revision !== undefined && input.revision !== skill.revision) throw staleSkill();
 
           const others = (await config.skillFiles.list(skillRef(skill))).filter(
             (f) => f.path !== input.path,

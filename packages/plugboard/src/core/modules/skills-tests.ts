@@ -434,6 +434,24 @@ export function runSkillsModuleTests(makeStore: () => Promise<Store>): void {
       expect(row?.sizeBytes).toBe(files.reduce((sum, f) => sum + f.size, 0));
     });
 
+    test("a PUT with a revision writes only while the skill has it", async () => {
+      const view = await createSkill(caps, "admin", "org", "guarded", [
+        { path: "a.md", content: "a" },
+      ]);
+      const put = (query: string, text: string) =>
+        call(caps, "admin", "PUT", `/skills/${view.id}/files/a.md${query}`, enc.encode(text));
+      expect((await put("?revision=1", "b")).status).toBe(204);
+      const stale = await put("?revision=1", "c");
+      expect(stale.status).toBe(409);
+      expect((await json(stale)).error).toMatchObject({ code: "conflict" });
+      for (const bad of ["", "x", "-1", "1.5"]) {
+        expect((await put(`?revision=${bad}`, "c")).status, bad).toBe(400);
+      }
+      const file = await call(caps, "admin", "GET", `/skills/${view.id}/files/a.md`);
+      expect(await file.text()).toBe("b");
+      expect(await store.skills.get("org_a", view.id)).toMatchObject({ revision: 3 });
+    });
+
     test("the file count limit holds for PUT", async () => {
       const view = await createSkill(caps, "admin", "org", "many");
       const ref: SkillRef = { id: view.id, orgId: "org_a", ownerUserId: null, name: "many" };
