@@ -1,8 +1,9 @@
 import { type McpFixture, startMcpServer } from "@ai-vita/plugboard-fixtures";
+import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, test } from "vitest";
 import { createCheckedFetch } from "./checked-fetch.ts";
 import type { ResolvedConfig } from "./config.ts";
-import { isPlugboardError } from "./errors.ts";
+import { isPlugboardError, PlugboardError, ServerFault } from "./errors.ts";
 import type { McpClient } from "./types.ts";
 import {
   connectUpstream,
@@ -125,5 +126,29 @@ describe("connectUpstream", () => {
     );
     expect(error.code).toBe("upstream_error");
     expect(error.details).toMatchObject({ message: expect.any(String) });
+  });
+
+  test("finds Plugboard's own error and the status however deep they are wrapped", () => {
+    const own = new PlugboardError("blocked_url", "blocked", { url: "https://x" });
+    const wrapped = new Error("adapter", { cause: new Error("sdk", { cause: own }) });
+    expect(toUpstreamError(wrapped)).toBe(own);
+    const http = new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, "down", { status: 503 });
+    expect(toUpstreamError(new Error("adapter", { cause: http })).details).toEqual({
+      status: 503,
+      message: "adapter",
+    });
+  });
+
+  test("redacts before cutting the message, and never changes the error", () => {
+    const error = new DOMException(`${"x".repeat(295)}SECRET-KEY`, "TimeoutError");
+    const mapped = toUpstreamError(error, (text) => text.replace("SECRET-KEY", "[redacted]"));
+    expect(mapped.details).toEqual({ message: `${"x".repeat(295)}[reda…` });
+  });
+
+  test("a server fault is thrown, not reported as the upstream's", () => {
+    const fault = new Error("connect ECONNREFUSED db");
+    const wrapped = new Error("sdk", { cause: new ServerFault(fault) });
+    expect(() => toUpstreamError(wrapped)).toThrow(fault);
+    expect(new ServerFault(fault).message).not.toContain("db");
   });
 });

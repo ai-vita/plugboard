@@ -2,7 +2,7 @@
 // types of integration.md, skills.md §4 and runtime.md that several modules use.
 // Changing one needs the same change in contracts.md (AGENTS.md).
 
-import type { Client, StoredOAuthTokens } from "@modelcontextprotocol/client";
+import type { Client, FetchLike, StoredOAuthTokens } from "@modelcontextprotocol/client";
 import type { AuthRequiredDetails } from "./errors.ts";
 import type { RuntimeAuthProvider } from "./oauth/runtime-provider.ts";
 
@@ -295,6 +295,10 @@ export interface Runtime {
 export interface RuntimeConnection {
   connector: { id: string; slug: string; title: string };
   connectionId: string | null;
+  /** With `connectionId`, the key for caching clients; null without a connection row. */
+  credentialsVersion: number | null;
+  /** The connector's policy, for `gatewayAsk` (gateway.md §4). */
+  policy: Policy;
   state: "ready" | "auth_required";
   /** When state = "auth_required". */
   authRequired?: AuthRequiredDetails;
@@ -302,15 +306,16 @@ export interface RuntimeConnection {
   transport?: {
     url: string;
     /** Checked fetch; adds API-key headers when auth_type = headers. */
-    fetch: typeof fetch;
+    fetch: FetchLike;
     /** Runtime-mode auth provider (auth.md §1.4) when auth_type = oauth. */
     authProvider?: RuntimeAuthProvider;
   };
   cachedTools: ToolDef[];
   /** resolveTier with this connector's policy. */
   tier(tool: ToolDef): Tier;
-  exposedName(serverToolName: string): string;
-  /** updateToolCache after a live listing (connections.md §2). */
+  /** Undefined for a tool that is left out because its name is taken (runtime.md §1). */
+  exposedName(serverToolName: string): string | undefined;
+  /** updateToolCache after a live listing (connections.md §2); logs a failure, never throws. */
   noteTools(tools: ToolDef[]): Promise<void>;
 }
 

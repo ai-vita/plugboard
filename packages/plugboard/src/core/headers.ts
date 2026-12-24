@@ -223,20 +223,14 @@ function renderHeaderSet(
 }
 
 /** Replaces every secret in a text, longest first, so no API or log ever shows one. */
-function redactor(secrets: readonly string[]): (text: string) => string {
+export function redactor(secrets: readonly string[]): (text: string) => string {
   const ordered = [...secrets].filter((v) => v.length > 0).sort((a, b) => b.length - a.length);
   return (text) => ordered.reduce((out, secret) => out.split(secret).join("[redacted]"), text);
 }
 
-/**
- * Maps a failed verification to a `PlugboardError` with the secrets redacted. The raw message is
- * redacted before `toUpstreamError` cuts it to length, so a key across the cut cannot leak in part.
- */
-function upstreamFailure(error: unknown, redact: (text: string) => string): PlugboardError {
-  if (error instanceof Error && !(error instanceof PlugboardError)) {
-    error.message = redact(error.message);
-  }
-  const mapped = toUpstreamError(error);
+/** `toUpstreamError` with the secrets redacted, also from an `upstream_error` mapped earlier. */
+export function upstreamFailure(error: unknown, redact: (text: string) => string): PlugboardError {
+  const mapped = toUpstreamError(error, redact);
   if (!isPlugboardError(mapped, "upstream_error")) return mapped;
   const message = redact(mapped.details.message);
   if (message === mapped.details.message) return mapped;

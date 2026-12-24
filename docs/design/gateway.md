@@ -18,7 +18,7 @@ External clients such as Claude Code and Cursor get one URL with every connector
 
 ## 3. Tools
 
-- `tools/list`: `caps.runtime({ orgId, userId })`. For each ready connection, list live through `caps.connect` (10 s timeout; on failure use the cache and log), and call `noteTools`. For auth-required connections, use the cache. Names follow [contracts.md](contracts.md) §3. Prefix each description with `[<connector title>] `.
+- `tools/list`: `caps.runtime({ orgId, userId })`. For each ready connection, list live through `caps.connect` (10 s timeout around connecting and listing together, because `caps.connect` takes no signal; on failure use the cache and log), and call `noteTools`. For auth-required connections, use the cache. Names follow [contracts.md](contracts.md) §3; a tool without one (`exposedName` returns `undefined`, [runtime.md](runtime.md) §1) is not listed. Prefix each description with `[<connector title>] `.
 - `tools/call`: build the runtime again (the request is stateless), `runtime.lookup(name)`, and check the tool's tier again: Block, and Ask when `gatewayAsk` is `"hide"`, fail as an unknown tool even when called by name. Otherwise forward to the upstream client and return its result unchanged.
 
 ## 4. Policy

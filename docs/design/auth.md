@@ -100,7 +100,7 @@ Rendering details (`renderHeaders` in `src/core/headers.ts`):
 - New header values replace every stored secret (OAuth tokens included) and clear `expires_at`. The account label is kept when the connection already used headers, and cleared when it used another auth type.
 - An `upstream_error` from step 3 has every value that went into a header (whole header values, request values and defaults of template variables) replaced with `[redacted]` in its message, before the message is cut to length, since a server may echo the key back; the warning logged when the tool cache refresh after connecting fails is redacted the same way.
 
-At runtime the connection's checked fetch adds the headers, only to requests to the connector URL's origin ([security.md](security.md) §1). Header values are never returned by any API.
+At runtime the connection's checked fetch adds the headers, only to requests to the connector URL's origin ([security.md](security.md) §1). Error response bodies end up in the MCP SDK's error messages, which reach logs and gateway clients, so for every auth type that fetch replaces the credentials the request carried with `[redacted]` in them: each stored header value or bearer token, what follows its scheme (`Bearer <key>`), and its parts of 8 or more characters (the key in `Token token="<key>"`). An error of a token refresh is redacted of the stored tokens and client secret. `caps.connect` redacts its own errors the same way, JSON-RPC errors included; what a server puts in a successful response to a later call is that tool's output and is not changed. A 401 is `auth_required` ([runtime.md](runtime.md) §1). Header values are never returned by any API.
 
 ## 3. Credentials
 

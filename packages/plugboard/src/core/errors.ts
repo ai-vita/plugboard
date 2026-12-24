@@ -108,6 +108,29 @@ export function isPlugboardError<C extends ErrorCode>(
   return error instanceof PlugboardError && (code === undefined || error.code === code);
 }
 
+/**
+ * A store or decryption failure inside code that the MCP SDK calls, such as the runtime auth
+ * provider. The tag tells it from an upstream failure, so `toUpstreamError` rethrows the cause
+ * instead of reporting it as the MCP server's (auth.md §1.4), and its own message gives nothing
+ * away.
+ */
+export class ServerFault extends Error {
+  override readonly name = "ServerFault";
+
+  constructor(cause: unknown) {
+    super("Plugboard could not read or write its own data", { cause });
+  }
+
+  /** Runs `work`; a failure that is not Plugboard's own error becomes a `ServerFault`. */
+  static async tag<T>(work: () => T | Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      throw isPlugboardError(error) ? error : new ServerFault(error);
+    }
+  }
+}
+
 /** Tells adapters whether an error is `auth_required` (contracts.md §2). */
 export function isAuthRequired(error: unknown): error is PlugboardError<"auth_required"> {
   return isPlugboardError(error, "auth_required");
