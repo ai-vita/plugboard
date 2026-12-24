@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { githubFixturePort } from "./e2e/ports";
+
 const port = 3100;
 const baseURL = `http://localhost:${port}`;
 
@@ -22,6 +24,8 @@ export default defineConfig({
       PLUGBOARD_E2E: "1",
       PLUGBOARD_FAKE_MODEL: "1",
       PLUGBOARD_DATA_DIR: ".data/e2e",
+      // skills.spec.ts starts the fixture on this port.
+      PLUGBOARD_E2E_GITHUB_URL: `http://127.0.0.1:${githubFixturePort}`,
       BETTER_AUTH_URL: baseURL,
       // Test-only secrets; a real deployment sets its own.
       BETTER_AUTH_SECRET: "plugboard-e2e-secret-not-for-production-use",

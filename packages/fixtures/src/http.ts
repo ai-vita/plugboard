@@ -15,21 +15,20 @@ export interface Listening {
   close(): Promise<void>;
 }
 
-/** Serves `handler` on 127.0.0.1 at a random port. */
-export async function listen(handler: FetchHandler): Promise<Listening> {
+/** Serves `handler` on 127.0.0.1, at a random port unless `port` is given. */
+export async function listen(handler: FetchHandler, port = 0): Promise<Listening> {
   let origin = "";
   const server = createServer((req, res) => {
     void serve(handler, origin, req, res);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(port, "127.0.0.1", () => {
       server.off("error", reject);
       resolve();
     });
   });
-  const { port } = server.address() as AddressInfo;
-  origin = `http://127.0.0.1:${port}`;
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   let closing: Promise<void> | undefined;
   return {
     url: origin,

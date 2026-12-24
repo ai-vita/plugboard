@@ -66,6 +66,8 @@ function commitSha(repo: string, ref: string, files: FixtureFile[]): string {
 
 export async function startGitHubFixture(options: {
   repos: Record<string, FixtureRepo>;
+  /** Default a random port. A fixed one lets an app be configured before the fixture starts. */
+  port?: number;
 }): Promise<GitHubFixture> {
   const repos = new Map<string, RepoState>();
   const requests: GitHubRequest[] = [];
@@ -180,7 +182,7 @@ export async function startGitHubFixture(options: {
       });
     }
     return notFound();
-  });
+  }, options.port);
 
   return {
     url: listening.url,
