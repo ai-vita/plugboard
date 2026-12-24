@@ -212,6 +212,9 @@ importers:
       '@tanstack/ai-harness':
         specifier: ^0.9.0
         version: 0.9.0(@opentelemetry/api@1.9.1)(@tanstack/ai-persistence@1.2.0(@tanstack/ai@1.15.0(@opentelemetry/api@1.9.1)(zod@4.6.7))(vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.20.8)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.5(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))))(@tanstack/ai@1.15.0(@opentelemetry/api@1.9.1)(zod@4.6.7))
+      '@tanstack/ai-mcp':
+        specifier: ^1.5.0
+        version: 1.5.0(@opentelemetry/api@1.9.1)(@tanstack/ai-harness@0.9.0(@opentelemetry/api@1.9.1)(@tanstack/ai-persistence@1.2.0(@tanstack/ai@1.15.0(@opentelemetry/api@1.9.1)(zod@4.6.7))(vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.20.8)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.5(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))))(@tanstack/ai@1.15.0(@opentelemetry/api@1.9.1)(zod@4.6.7)))(zod@4.6.7)
       '@tanstack/ai-openai':
         specifier: ^1.5.0
         version: 1.5.0(@tanstack/ai@1.15.0(@opentelemetry/api@1.9.1)(zod@4.6.7))(undici@8.14.1)(zod@4.6.7)
@@ -236,6 +239,9 @@ importers:
       next:
         specifier: ^16.5.0
         version: 16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      plugboard:
+        specifier: workspace:*
+        version: link:../../packages/plugboard
       react:
         specifier: ^19.0.0
         version: 19.3.1
@@ -246,6 +252,9 @@ importers:
         specifier: ^3.4.0
         version: 3.7.3
     devDependencies:
+      '@ai-vita/plugboard-fixtures':
+        specifier: workspace:*
+        version: link:../../packages/fixtures
       '@playwright/test':
         specifier: ^1.66.0
         version: 1.66.1

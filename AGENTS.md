@@ -35,12 +35,12 @@ Guidance for coding agents and humans. Read this file, then [`docs/design/README
 Node 22.12+ and pnpm through corepack (`corepack enable`). Keep this list current:
 
 - `pnpm install`
-- `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`
+- `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. The example app imports the built package, so `pnpm typecheck`, `pnpm dev` and `pnpm e2e` build `packages/plugboard` first (`pnpm build:package`); while `pnpm dev` runs, build it again to see a change to the package
 - `pnpm format`: Biome fixes formatting and import order
 - `pnpm registry:build`: builds the shadcn registry into `registry/public/r`
 - Releasing: run the Release workflow in GitHub Actions (owner only; never `npm publish` locally)
 - `pnpm test:mysql`: Drizzle tests against MySQL, with `PLUGBOARD_TEST_MYSQL_URL` set (CI runs it on a MySQL 8 service)
 - `pnpm dev`: runs the example app (`examples/nextjs`) on http://localhost:3000 with no other services
 - `pnpm e2e`: Playwright against a production build of the example; run `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium` once first
-- `pnpm --filter @ai-vita/plugboard-example db:generate`: writes a migration after a change to the example's Drizzle schema
+- `pnpm --filter @ai-vita/plugboard-example db:generate`: writes a migration after a change to the example's Drizzle schema or to Plugboard's tables (build the package first); CI fails when one is missing
 - `pnpm catalog:check [id…]`: checks curated catalog entries against their real servers without credentials ([catalog.md](docs/design/catalog.md) §1.1); needs network access, and the Catalog check workflow runs it on pull requests that change `catalog.json`
