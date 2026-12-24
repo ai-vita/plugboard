@@ -750,8 +750,8 @@ describe("plugboard()", () => {
     await expect(c.handler(request("/mcp", { method: "POST" }))).rejects.toThrow(
       /POST \/mcp \(module gateway\) is not implemented yet/,
     );
-    // The runtime stub (#9) is reached through caps.
-    await expect(c.runtime({ orgId: "org_a" })).rejects.toThrow(/createRuntime/);
+    // The runtime is reached through caps.
+    expect((await c.runtime({ orgId: "org_a" })).connections).toEqual([]);
     // Errors that are not PlugboardErrors still answer 401 first when there is no context.
     expect((await c.handler(request("/catalog"))).status).toBe(401);
   });
@@ -783,6 +783,6 @@ describe("plugboard()", () => {
     // The catalog is loaded at startup (catalog.md §1.3).
     expect(deps?.catalog).toEqual(loadCatalog(c.config));
     expect(Object.isFrozen(deps?.catalog)).toBe(true);
-    await expect(deps?.runtime.connect({} as never)).rejects.toThrow(/createRuntime/);
+    await expect(deps?.runtime.connect({} as never)).rejects.toThrow(/caps\.runtime\(\)/);
   });
 });
