@@ -18,7 +18,7 @@ import { MySqlDatabase } from "drizzle-orm/mysql-core";
 import { PgDatabase, type PgQueryResultHKT, type PgTable } from "drizzle-orm/pg-core";
 import { PlugboardError } from "../core/errors.ts";
 import { newId } from "../core/ids.ts";
-import { ownerKey, type Store, skillRef } from "../core/store.ts";
+import { ownerKey, type Store, skillRef, staleSkill } from "../core/store.ts";
 import type {
   AccessToken,
   Connection,
@@ -159,6 +159,11 @@ function toSkill({ ownerKey: _, ...row }: SkillRow): Skill {
 }
 const toToken = (row: TokenRow): AccessToken => row;
 
+interface Expected {
+  counter: "version" | "revision";
+  value: number;
+}
+
 interface DialectOps {
   /** Inserts one row of a table with an `id` primary key and returns it as stored. */
   insert<T extends Tables["connector" | "connection" | "skill" | "accessToken"]>(
@@ -168,15 +173,15 @@ interface DialectOps {
   ): Promise<T["$inferSelect"]>;
   /**
    * Updates the row `byId` selects and returns it as stored, or "missing" when `byId` matches
-   * nothing. With `expectedVersion` (connections only), updates only when the stored `version`
-   * equals it, else returns "stale".
+   * nothing. With `expected`, updates only when that counter of the stored row (`version` of a
+   * connection, `revision` of a skill) has that value, else returns "stale".
    */
   update<T extends Tables["connector" | "connection" | "skill"]>(
     db: Db,
     table: T,
     set: Partial<T["$inferInsert"]> | Record<string, unknown>,
     byId: SQL,
-    expectedVersion?: number,
+    expected?: Expected,
   ): Promise<T["$inferSelect"] | "missing" | "stale">;
   upsertFile(db: Db, values: Tables["skillFile"]["$inferInsert"]): Promise<void>;
 }
@@ -189,11 +194,16 @@ const pgOps: DialectOps = {
       .returning();
     return row as never;
   },
-  async update(db, table, set, byId, expectedVersion) {
-    const where =
-      expectedVersion === undefined
-        ? byId
-        : and(byId, eq((table as Tables["connection"]).version, expectedVersion));
+  async update(db, table, set, byId, expected) {
+    const where = expected
+      ? and(
+          byId,
+          eq(
+            (table as unknown as Record<string, AnyColumn>)[expected.counter] as AnyColumn,
+            expected.value,
+          ),
+        )
+      : byId;
     // One statement, so the compare-and-swap is atomic.
     const [row] = await db
       .update(table as PgTable)
@@ -201,7 +211,7 @@ const pgOps: DialectOps = {
       .where(where)
       .returning();
     if (row) return row as never;
-    if (expectedVersion === undefined) return "missing";
+    if (!expected) return "missing";
     const [exists] = await db
       .select({ one: sql`1` })
       .from(table as PgTable)
@@ -228,7 +238,7 @@ const mysqlOps: DialectOps = {
       .where(eq(table.id, values.id));
     return row as never;
   },
-  update(db, table, set, byId, expectedVersion) {
+  update(db, table, set, byId, expected) {
     // A locking read sees the latest committed row (not the transaction's snapshot) and holds
     // it until commit, so the check, the write and the read-back see one version of the row.
     return db.transaction(async (tx) => {
@@ -238,10 +248,7 @@ const mysqlOps: DialectOps = {
         .where(byId)
         .for("update");
       if (!before) return "missing";
-      if (
-        expectedVersion !== undefined &&
-        (before as { version: number }).version !== expectedVersion
-      ) {
+      if (expected && (before as Record<string, unknown>)[expected.counter] !== expected.value) {
         return "stale";
       }
       await tx
@@ -457,8 +464,12 @@ function createStore(db: Db, t: Tables, ops: DialectOps, inTransaction: boolean)
           version: sql`${t.connection.version} + 1`,
           updatedAt: new Date(),
         };
+        const expected =
+          expectedVersion === undefined
+            ? undefined
+            : ({ counter: "version", value: expectedVersion } as const);
         const row = await unique((db) =>
-          ops.update(db, t.connection, set, connectionById(orgId, id), expectedVersion),
+          ops.update(db, t.connection, set, connectionById(orgId, id), expected),
         );
         if (row === "missing") throw notFound("connection");
         if (row === "stale") return null;
@@ -493,10 +504,17 @@ function createStore(db: Db, t: Tables, ops: DialectOps, inTransaction: boolean)
         };
         return toSkill(await unique((db) => ops.insert(db, t.skill, values)));
       },
-      async update(orgId, id, patch) {
+      async update(orgId, id, patch, expectedRevision) {
         const set = { ...pick(patch, SKILL_PATCH), updatedAt: new Date() };
-        const row = await unique((db) => ops.update(db, t.skill, set, skillById(orgId, id)));
-        if (row === "missing" || row === "stale") throw notFound("skill");
+        const expected =
+          expectedRevision === undefined
+            ? undefined
+            : ({ counter: "revision", value: expectedRevision } as const);
+        const row = await unique((db) =>
+          ops.update(db, t.skill, set, skillById(orgId, id), expected),
+        );
+        if (row === "missing") throw notFound("skill");
+        if (row === "stale") throw staleSkill();
         return toSkill(row);
       },
       async delete(orgId, id) {

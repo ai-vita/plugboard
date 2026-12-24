@@ -199,7 +199,7 @@ interface Store {
     list(orgId: string, userId: string | null): Promise<Skill[]>;  // org skills + this user's personal skills
     get(orgId: string, id: string): Promise<Skill | null>;
     create(row: NewSkill): Promise<Skill>;                         // conflict on (orgId, ownerKey, name)
-    update(orgId: string, id: string, patch: SkillPatch): Promise<Skill>;
+    update(orgId: string, id: string, patch: SkillPatch, expectedRevision?: number): Promise<Skill>; // conflict without a field = revision mismatch; atomic in every implementation
     delete(orgId: string, id: string): Promise<void>;
   };
   skillFiles: {                                                    // backs the default SkillFiles (skills.md §4)
@@ -226,6 +226,7 @@ The patch parameters are the `*Patch` types of §1. Behaviour every implementati
 - List order is not part of the contract.
 - `create` with a taken unique key throws `conflict` with `field` `"slug"`, `"name"` or `"tokenHash"`; `update` to a taken slug or name likewise.
 - `update` of a row that is missing in the organization throws `not_found`. `connections.update` with a stale `expectedVersion` returns `null` and changes nothing; it never sets `credentialsVersion` itself: the caller sets `credentialsVersion: row.credentialsVersion + 1` in a compare-and-swap update when credentials change.
+- `skills.update` with a stale `expectedRevision` throws `conflict` without a `field`, which tells it from a taken name, and changes nothing. The store never sets `revision` itself; every `update`, also with an empty patch, sets `updatedAt` ([skills.md](skills.md) §4 depends on both).
 - `delete` of a missing row, or one in another organization, does nothing.
 - `upsertPending` returns an existing row for (connectorId, owner) unchanged, and throws `not_found` unless the connector is in the row's organization.
 - `skills.delete` and `purge` delete rows only; skill files are deleted through `SkillFiles.delete(ref)` afterwards ([integration.md](integration.md) §7).

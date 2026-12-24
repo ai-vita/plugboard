@@ -462,6 +462,49 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
     });
   });
 
+  describe("skills: compare-and-swap on the revision", () => {
+    /** `conflict` without a field, which tells it from a taken name. */
+    const isStale = (e: unknown) =>
+      isPlugboardError(e, "conflict") && e.details?.field === undefined;
+
+    test("a stale expectedRevision is a conflict without a field and changes nothing", async () => {
+      const s = await store.skills.create(skillRow());
+      await store.skills.create(skillRow({ name: "taken" }));
+      const patch = { revision: 2, description: "one" };
+      const ok = await store.skills.update(ORG_A, s.id, patch, 1);
+      expect(ok).toMatchObject(patch);
+      // Stale wins over a name that is taken.
+      for (const stale of [{ revision: 3, description: "two" }, { name: "taken" }, {}]) {
+        const error = await store.skills.update(ORG_A, s.id, stale, 1).catch((e: unknown) => e);
+        expect(isStale(error)).toBe(true);
+      }
+      expect(await store.skills.get(ORG_A, s.id)).toEqual(ok);
+      await expectCode(store.skills.update(ORG_A, s.id, { name: "taken" }, 2), "conflict", "name");
+      await expectCode(store.skills.update(ORG_B, s.id, {}, 2), "not_found");
+    });
+
+    test("of concurrent updates at one revision, exactly one wins", async () => {
+      const s = await store.skills.create(skillRow());
+      const results = await Promise.allSettled(
+        Array.from({ length: 10 }, (_, i) =>
+          store.skills.update(ORG_A, s.id, { revision: 2, description: `writer-${i}` }, 1),
+        ),
+      );
+      const [winner, ...more] = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      expect(more).toEqual([]);
+      expect(results.filter((r) => r.status === "rejected" && isStale(r.reason))).toHaveLength(9);
+      expect(await store.skills.get(ORG_A, s.id)).toEqual(winner);
+    });
+
+    test("an empty patch still sets updatedAt", async () => {
+      const s = await store.skills.create(skillRow());
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const touched = await store.skills.update(ORG_A, s.id, {}, 1);
+      expect(touched.updatedAt.getTime()).toBeGreaterThan(s.updatedAt.getTime());
+      expect(touched).toEqual({ ...s, updatedAt: touched.updatedAt });
+    });
+  });
+
   describe("skill files", () => {
     const bytes = (s: string) => new TextEncoder().encode(s);
 
