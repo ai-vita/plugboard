@@ -52,6 +52,24 @@ describe("createPlugboardClient", () => {
     });
   });
 
+  test("sends bytes and forms as they are, and reads bytes", async () => {
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(new Uint8Array([255])),
+    );
+    const client = createPlugboardClient({ fetch });
+    const bytes = new Uint8Array([1, 2]);
+    await expect(client.requestBytes("PUT", "/a", { body: bytes })).resolves.toEqual(
+      new Uint8Array([255]),
+    );
+    const form = new FormData();
+    await client.requestBytes("POST", "/b", { body: form });
+    expect(fetch.mock.calls.map(([, init]) => [init?.body, init?.headers])).toEqual([
+      [bytes, { accept: "application/json", "content-type": "application/octet-stream" }],
+      // fetch adds the content type of a form, with its boundary.
+      [form, { accept: "application/json" }],
+    ]);
+  });
+
   test("defaults basePath to /api/plugboard and resolves 204 as undefined", async () => {
     const fetch = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 }),

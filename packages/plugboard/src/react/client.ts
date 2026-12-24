@@ -49,7 +49,10 @@ export type Query = Record<string, string | number | boolean | null | undefined>
 
 export interface RequestOptions {
   query?: Query;
-  /** Sent as JSON. */
+  /**
+   * Sent as JSON, except a `FormData`, which is sent as multipart, and a `Uint8Array`, which is
+   * sent as it is (`application/octet-stream`).
+   */
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -61,6 +64,8 @@ export interface PlugboardClient {
    * (use `routePath`). Resolves with the parsed JSON body, or `undefined` for 204.
    */
   request<T>(method: string, path: string, options?: RequestOptions): Promise<T>;
+  /** Like `request`, for a route that answers bytes (a skill file). */
+  requestBytes(method: string, path: string, options?: RequestOptions): Promise<Uint8Array>;
 }
 
 export interface PlugboardClientOptions {
@@ -107,11 +112,17 @@ export function createPlugboardClient(options: PlugboardClientOptions = {}): Plu
   const basePath = normalizeBasePath(options.basePath ?? DEFAULT_BASE_PATH);
   const doFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 
-  async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+  /** Resolves with an ok response; anything else is thrown as a `PlugboardClientError`. */
+  async function send(method: string, path: string, opts: RequestOptions): Promise<Response> {
     const headers: Record<string, string> = { accept: "application/json" };
     const init: RequestInit = { method, headers, credentials: "same-origin" };
     if (opts.signal) init.signal = opts.signal;
-    if (opts.body !== undefined) {
+    if (opts.body instanceof FormData) {
+      init.body = opts.body; // fetch sets the content type, which holds the boundary
+    } else if (ArrayBuffer.isView(opts.body)) {
+      headers["content-type"] = "application/octet-stream";
+      init.body = opts.body as Uint8Array<ArrayBuffer>;
+    } else if (opts.body !== undefined) {
       headers["content-type"] = "application/json";
       init.body = JSON.stringify(opts.body);
     }
@@ -132,27 +143,37 @@ export function createPlugboardClient(options: PlugboardClientOptions = {}): Plu
       );
     }
 
-    if (res.ok) {
-      if (res.status === 204) return undefined as T;
-      const text = await res.text();
-      if (text === "") return undefined as T;
-      try {
-        return JSON.parse(text) as T;
-      } catch (cause) {
-        throw new PlugboardClientError(
-          "http_error",
-          `The Plugboard API answered ${res.status} with a body that is not JSON`,
-          res.status,
-          undefined,
-          { cause },
-        );
-      }
-    }
-
-    throw await errorFromResponse(res);
+    if (!res.ok) throw await errorFromResponse(res);
+    return res;
   }
 
-  return { basePath, request };
+  async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+    const res = await send(method, path, opts);
+    if (res.status === 204) return undefined as T;
+    const text = await res.text();
+    if (text === "") return undefined as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch (cause) {
+      throw new PlugboardClientError(
+        "http_error",
+        `The Plugboard API answered ${res.status} with a body that is not JSON`,
+        res.status,
+        undefined,
+        { cause },
+      );
+    }
+  }
+
+  async function requestBytes(
+    method: string,
+    path: string,
+    opts: RequestOptions = {},
+  ): Promise<Uint8Array> {
+    return new Uint8Array(await (await send(method, path, opts)).arrayBuffer());
+  }
+
+  return { basePath, request, requestBytes };
 }
 
 async function errorFromResponse(res: Response): Promise<PlugboardClientError> {
