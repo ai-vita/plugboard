@@ -17,6 +17,7 @@
     "@tanstack/ai": "^1.15.0",
     "@tanstack/ai-anthropic": "^1.4.1",
     "@tanstack/ai-harness": "^0.9.0",
+    "@tanstack/ai-mcp": "^1.5.0",
     "@tanstack/ai-openai": "^1.5.0",
     "@tanstack/ai-persistence": "^1.2.0",
     "@tanstack/ai-react": "^1.5.0",
@@ -25,11 +26,13 @@
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.0",
     "next": "^16.5.0",
+    "plugboard": "workspace:*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {
+    "@ai-vita/plugboard-fixtures": "workspace:*",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.0",
     "@types/node": "^22.19.0",

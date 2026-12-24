@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
+import type { Role } from "plugboard";
 
 import { getDb } from "./db";
+import { plugboardRole } from "./roles";
 import { member, organization } from "./schema";
 
 /**
@@ -11,14 +13,14 @@ import { member, organization } from "./schema";
 export async function activeOrganization(session: {
   session: { activeOrganizationId?: string | null };
   user: { id: string };
-}): Promise<{ id: string; name: string } | null> {
+}): Promise<{ id: string; name: string; role: Role } | null> {
   const orgId = session.session.activeOrganizationId;
   if (!orgId) return null;
   const [row] = await getDb()
-    .select({ id: organization.id, name: organization.name })
+    .select({ id: organization.id, name: organization.name, role: member.role })
     .from(member)
     .innerJoin(organization, eq(member.organizationId, organization.id))
     .where(and(eq(member.organizationId, orgId), eq(member.userId, session.user.id)))
     .limit(1);
-  return row ?? null;
+  return row ? { ...row, role: plugboardRole(row.role) } : null;
 }

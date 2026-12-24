@@ -1,10 +1,12 @@
 import { createHarnessHost, defineHarness, membersOnly } from "@tanstack/ai-harness";
 import { createHarnessHandler } from "@tanstack/ai-harness/server";
 import { memoryPersistence } from "@tanstack/ai-persistence";
+import { plugboardPlugin } from "plugboard/tanstack-ai";
 
 import { getAuth } from "./auth";
 import { createModel } from "./model";
 import { activeOrganization } from "./org";
+import { getCaps } from "./plugboard";
 import { chatThreadId } from "./threads";
 
 export type ExampleUser = { id: string; name: string; tenantId?: string };
@@ -15,6 +17,8 @@ function createHandler() {
     name: "plugboard-example/assistant",
     adapter: createModel(),
     systemPrompts: ["You are the assistant of the Plugboard example app. Answer briefly."],
+    // The connectors of the run's organization and user, resolved again for every turn.
+    plugins: () => [plugboardPlugin(getCaps())],
   });
   const host = createHarnessHost<ExampleUser>({
     // Sessions live in memory and end when the server restarts; the example keeps no chat history.
