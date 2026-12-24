@@ -37,7 +37,7 @@ import type {
   ToolCallEvent,
 } from "../core/types.ts";
 import { listing } from "./clients.ts";
-import { plugboardPlugin } from "./index.ts";
+import { type PlugboardPluginOptions, plugboardPlugin } from "./index.ts";
 
 const ORG = "org_a";
 const SECRET = "s".repeat(32);
@@ -70,6 +70,8 @@ const textOf = (content: ModelMessage["content"]): string =>
 class ScriptedModel extends FakeTextAdapter<"scripted"> {
   /** The tools that the last model call was offered. */
   tools: NonNullable<TextOptions["tools"]> = [];
+  /** The system prompts of the last model call. */
+  system = "";
 
   constructor() {
     super("scripted", {});
@@ -79,6 +81,7 @@ class ScriptedModel extends FakeTextAdapter<"scripted"> {
     this.appendResponses([
       ({ request }) => {
         this.tools = request.tools ?? [];
+        this.system = JSON.stringify(request.systemPrompts ?? []);
         const from = request.messages.findLastIndex((m) => m.role === "user");
         const results = request.messages.slice(from + 1).filter((m) => m.role === "tool");
         const calls = JSON.parse(textOf(request.messages[from]?.content ?? "[]"));
@@ -137,7 +140,11 @@ function setup({ fetch, ...overrides }: Partial<PlugboardConfig> & { fetch?: Che
   }
 
   /** A harness with the plugin, and one open session. */
-  async function open(user: HarnessUser = alice, tools: AnyTool[] = []) {
+  async function open(
+    user: HarnessUser = alice,
+    tools: AnyTool[] = [],
+    options?: PlugboardPluginOptions,
+  ) {
     const model = new ScriptedModel();
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const host = createHarnessHost({ logger });
@@ -146,7 +153,7 @@ function setup({ fetch, ...overrides }: Partial<PlugboardConfig> & { fetch?: Che
       name: "test/assistant",
       adapter: model,
       tools,
-      plugins: () => [plugboardPlugin(caps)],
+      plugins: () => [plugboardPlugin(caps, options)],
     });
     const session = await host.open(harness, { threadId: "thread", user });
     const authRequests: AuthRequest[] = [];
@@ -154,7 +161,28 @@ function setup({ fetch, ...overrides }: Partial<PlugboardConfig> & { fetch?: Che
     return { model, logger, session, authRequests };
   }
 
-  return { store, caps, events, connector, connect, open };
+  /** An organization skill, or a personal one of `owner`. */
+  const skill = (name: string, body: string, owner?: HarnessUser, extra: SkillFile[] = []) =>
+    caps.api.skills.create(
+      { userId: owner?.id ?? "u_admin", orgId: ORG, role: owner ? "member" : "admin" },
+      {
+        scope: owner ? "personal" : "org",
+        files: [
+          {
+            path: "SKILL.md",
+            content: `---\nname: ${name}\ndescription: About ${name}. ${body}\n---\n\n${body}\n`,
+          },
+          ...extra,
+        ],
+      },
+    );
+
+  return { store, caps, events, connector, connect, open, skill };
+}
+
+interface SkillFile {
+  path: string;
+  content: string;
 }
 
 const startServer = async (
@@ -499,6 +527,141 @@ describe("connections that need the user", () => {
     const second = await session.send(calls(["notion_whoami"]));
     expect(second.text).toContain("Sign in to notion first");
     expect(authRequests).toHaveLength(2);
+  });
+});
+
+describe("skills", () => {
+  const load = (name: string) => calls(["load_skill", { name }]);
+
+  test("two users of one session each get their own", async () => {
+    const { open, skill } = setup();
+    await skill("report", "The organization's way");
+    await skill("report", "Alice's way", alice);
+    await skill("diary", "Bob's diary", bob);
+    const { session, model } = await open();
+
+    const first = await session.send(load("report"), { user: alice });
+    expect(first.text).toContain("Alice's way");
+    expect(model.names()).toEqual(["read_skill_resource", "load_skill"]);
+    expect(model.system).toContain("Alice's way");
+    expect(model.system).not.toMatch(/organization's way|diary/);
+
+    const second = await session.send(load("report"), { user: bob });
+    expect(second.text).toContain("The organization's way");
+    expect(model.system).toContain("diary");
+    expect(model.system).not.toContain("Alice's way");
+
+    expect((await session.send(load("diary"), { user: alice })).text).not.toContain("Bob's diary");
+    expect((await session.send(load("report"), { user: alice })).text).toContain("Alice's way");
+  });
+
+  test("files are read only when the model loads a skill or a resource", async () => {
+    const { caps, open, skill } = setup();
+    await skill("report", "Read references/style.md", undefined, [
+      { path: "references/style.md", content: "Use short sentences" },
+    ]);
+    const list = vi.spyOn(caps.config.skillFiles, "list");
+    const read = vi.spyOn(caps.config.skillFiles, "read");
+    const { session, model } = await open();
+    await session.send(calls());
+    expect(model.system).toContain("About report");
+    expect(list).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+
+    expect((await session.send(load("report"))).text).toContain("references/style.md");
+    expect(read.mock.calls.map(([, path]) => path)).toEqual(["SKILL.md"]);
+    const resource = { skill: "report", path: "references/style.md" };
+    const turn = await session.send(calls(["read_skill_resource", resource]));
+    expect(turn.text).toContain("Use short sentences");
+  });
+
+  test("a disabled skill is gone from the next turn on, and no skills means no tools", async () => {
+    const { store, open, skill } = setup();
+    const { id } = await skill("report", "Body");
+    const { session, model } = await open();
+    await session.send(calls());
+    expect(model.names()).toContain("load_skill");
+    await store.skills.update(ORG, id, { enabled: false });
+    await session.send(calls());
+    expect(model.names()).toEqual([]);
+    expect(model.system).toBe("[]");
+  });
+
+  test("skills: false turns them off", async () => {
+    const { store, open, skill } = setup();
+    await skill("report", "Body");
+    const list = vi.spyOn(store.skills, "list");
+    const { session, model } = await open(alice, [], { skills: false });
+    await session.send(calls());
+    expect(model.names()).toEqual([]);
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  test("a connector tool cannot take the name of a skill tool", async () => {
+    const { connector, open, skill } = setup();
+    await skill("report", "The body");
+    await connector({ slug: "load", tools: cache("skill", "other"), ...allowAll });
+    await connector({ slug: "read", tools: cache("skill_resource"), ...allowAll });
+    const { session, model, logger } = await open();
+    expect((await session.send(load("report"))).text).toContain("The body");
+    expect(model.names()).toEqual(["read_skill_resource", "load_other", "load_skill"]);
+    expect(logger.warn.mock.calls.map(([message]) => message)).toEqual([
+      expect.stringContaining("connector tool load_skill"),
+      expect.stringContaining("connector tool read_skill_resource"),
+    ]);
+  });
+
+  test("the session does not tell other members which skills a user has", async () => {
+    const { open, skill } = setup();
+    await skill("diary", "Alice's diary", alice);
+    const { session, model } = await open();
+    const seen: unknown[] = [];
+    // Also not in the error for a name that does not exist.
+    const turn = session.send(load("nope"), { user: alice });
+    for await (const event of turn.events()) seen.push(event);
+    expect((await turn).text).toContain('"nope"');
+    expect(model.system).toContain("Alice's diary");
+    expect(seen.length).toBeGreaterThan(0);
+    expect(JSON.stringify(seen)).not.toContain("diary");
+  });
+
+  test("a catalog over the limit gets shorter descriptions", async () => {
+    const { open, skill } = setup();
+    // 25 descriptions of over 900 characters are more than 4,000 tokens.
+    for (let i = 10; i < 35; i++) await skill(`org-${i}`, `${"技能。".repeat(300)}the end`);
+    const { session, model, logger } = await open();
+    await session.send(calls());
+    expect(model.system).toContain("About org-10. 技能。");
+    expect(model.system).toContain("About org-34. 技能。");
+    expect(model.system).not.toContain("the end");
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  test("and then leaves out organization skills, last names first", async () => {
+    const { open, skill } = setup();
+    // About 230 characters each in the catalog, so some 70 of the 91 fit.
+    for (let i = 10; i < 100; i++) await skill(`org-${i}`, "x".repeat(900));
+    await skill("zebra", "Alice's", alice);
+    const { session, model, logger } = await open();
+    expect((await session.send(load("zebra"))).text).toContain("Alice's");
+    expect(model.system).toContain("org-10");
+    expect(model.system).not.toContain("org-99");
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("left out"), {
+      first: expect.arrayContaining([expect.stringMatching(/^org-/)]),
+    });
+    // It still loads when the user names it.
+    expect((await session.send(load("org-99"))).text).toContain("xxx");
+  });
+
+  test("a store failure fails the turn, and only the log says why", async () => {
+    const { store, open } = setup();
+    const down = new Error("Failed query: select * from pb_skill");
+    vi.spyOn(store.skills, "list").mockRejectedValue(down);
+    const { session, logger, model } = await open();
+    const error = await Promise.resolve(session.send(calls())).catch((e: unknown) => e);
+    expect(String(error)).toContain("Plugboard could not read or write its own data");
+    expect(model.state.callCount).toBe(0);
+    expect(logger.error).toHaveBeenCalledWith(expect.any(String), { error: down });
   });
 });
 
