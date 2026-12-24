@@ -21,6 +21,7 @@
     "@tanstack/ai-openai": "^1.5.0",
     "@tanstack/ai-persistence": "^1.2.0",
     "@tanstack/ai-react": "^1.5.0",
+    "@tanstack/ai-skills": "^1.0.8",
     "better-auth": "^1.7.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

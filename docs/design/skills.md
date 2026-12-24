@@ -68,4 +68,12 @@ For a GitHub skill, `GET /skills/:id/update` resolves the stored `ref` to its cu
 
 ## 7. Runtime
 
-`skillSource(caps, { orgId, userId })` builds an `@tanstack/ai-skills` `SkillSource` (`list`, `load`, `listResources`, `readResource`): enabled organization skills plus the user's enabled personal skills, merged with `aggregate` and `dedupe` (personal source first, so a personal skill overrides an organization skill of the same name). `list` reads `pb_skill` only; `load` and resources read file contents through `SkillFiles` when the model loads a skill. Scripts are not offered in v1. The harness plugin builds it per turn ([runtime.md](runtime.md) §2).
+`skillSource(caps, { orgId, userId, logger? })`, exported by `plugboard/tanstack-ai`, builds an `@tanstack/ai-skills` `SkillSource` (`list`, `load`, `listResources`, `readResource`): enabled organization skills plus the user's enabled personal skills, where a personal skill overrides an organization skill of the same name. It is one source and not two joined with `aggregate` and `dedupe`, because those list every scope again for each call, while one `Store.skills.list` returns both. Without a user there are only organization skills, and a personal skill that is turned off overrides nothing. `list` reads `pb_skill` only; `load` and resources read file contents through `SkillFiles` when the model asks for them. Nothing is kept between calls: each finds the skill by name again, so a skill disabled since the last `list` no longer loads, and an edit shows at once.
+
+Resources are every file except `SKILL.md` and `scripts/`, not only `references/` and `assets/`, because many published skills keep files beside `SKILL.md`. Scripts are not offered in v1. The model gets text of at most 100,000 characters per file, `SKILL.md` included; a longer one is cut and says so, because the conversation keeps what the model read, and one file of 1 MB would make every later turn of it fail. A file that is not UTF-8, or has a NUL, is an error, because ai-skills would give it to the model as base64. Descriptions are listed on one line. `compatibility` and the other optional frontmatter are not in `pb_skill`, so the model does not see them.
+
+A personal skill that a member's turn loads becomes part of that conversation: in a session that several members share, the others can read it.
+
+A store or `SkillFiles` failure is a `ServerFault`: its message, which the model reads, is a general one, and the cause goes to `logger` (default `console`).
+
+The harness plugin builds the source per turn ([runtime.md](runtime.md) §2).
