@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-External clients such as Claude Code and Cursor get one URL with every connector the user can use in the host, without configuring and authorizing each server in each client. It is a thin entry over `caps.runtime`, served by the same handler. It is a by-product for the host's users, not a standalone gateway product ([landscape.md](landscape.md)).
+External clients such as Claude Code and Cursor get one URL with every connector the user can use in the host, without configuring and authorizing each server in each client. (Cursor has been called Grok Build since November 2026; it still reads `.cursor/mcp.json`, and this design keeps the old name.) It is a thin entry over `caps.runtime`, served by the same handler. It is a by-product for the host's users, not a standalone gateway product ([landscape.md](landscape.md)).
 
 ## 2. Endpoint and authentication
 
