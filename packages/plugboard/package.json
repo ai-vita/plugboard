@@ -59,8 +59,10 @@
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "ipaddr.js": "^2.2.0",
+    "modern-tar": "^0.8.7",
     "undici": "^7.16.0",
     "yaml": "^2.9.1",
+    "yauzl": "^3.4.0",
     "zod": "^4.2.0"
   },
   "peerDependencies": {
@@ -103,6 +105,7 @@
     "@types/node": "^22.19.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.3.0",
+    "@types/yauzl": "^3.4.0",
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.0",
     "jsdom": "^31.3.0",
