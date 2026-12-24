@@ -1,5 +1,5 @@
 // Owner: #32 (connections). The live listing behind `GET /connectors/:id/tools?refresh=1`
-// (connections.md §2).
+// (connections.md §2), and the bounded listing the gateway shares with it (gateway.md §3).
 
 import { PlugboardError } from "./errors.ts";
 import type { ModuleDeps } from "./module.ts";
@@ -47,9 +47,9 @@ async function resolveForCaller(
   throw authRequiredError(deps.config, { connector, scope }, reasonFor(row), row?.id);
 }
 
-/** Lists the server's tools through the caller's connection. */
+/** Lists the server's tools through a ready connection. */
 async function listLive(
-  deps: ModuleDeps,
+  deps: Pick<ModuleDeps, "runtime">,
   conn: RuntimeConnection,
   signal: AbortSignal,
 ): Promise<ToolDef[]> {
@@ -73,16 +73,14 @@ async function listLive(
 }
 
 /**
- * The connector's tools as its server lists them now, through the connection a run of the caller
- * would use. Takes no longer than `toolListing.timeoutMs`, and does not write the tool cache.
+ * A ready connection's tools as its server lists them now, or `upstream_error` when connecting and
+ * listing together take longer than `timeoutMs`. Does not write the tool cache.
  */
-export async function listThroughCaller(
-  deps: ModuleDeps,
-  ctx: Context,
-  connector: Connector,
+export async function listInTime(
+  deps: Pick<ModuleDeps, "runtime">,
+  conn: RuntimeConnection,
+  timeoutMs: number,
 ): Promise<ToolDef[]> {
-  const conn = await resolveForCaller(deps, ctx, connector);
-  const { timeoutMs } = toolListing;
   const signal = AbortSignal.timeout(timeoutMs);
   // Raced, because a connect takes no signal: other runs may be waiting for the same client.
   const late = new Promise<never>((_, reject) => {
@@ -95,4 +93,17 @@ export async function listThroughCaller(
     });
   });
   return Promise.race([late, listLive(deps, conn, signal)]);
+}
+
+/**
+ * The connector's tools as its server lists them now, through the connection a run of the caller
+ * would use. Takes no longer than `toolListing.timeoutMs`, and does not write the tool cache.
+ */
+export async function listThroughCaller(
+  deps: ModuleDeps,
+  ctx: Context,
+  connector: Connector,
+): Promise<ToolDef[]> {
+  const conn = await resolveForCaller(deps, ctx, connector);
+  return listInTime(deps, conn, toolListing.timeoutMs);
 }

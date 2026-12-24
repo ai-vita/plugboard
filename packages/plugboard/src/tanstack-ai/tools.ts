@@ -5,8 +5,13 @@ import type { AnyServerTool } from "@tanstack/ai";
 import { AuthRequiredError, type PluginSetupContext } from "@tanstack/ai-harness";
 import { isMCPInputRequiredError } from "@tanstack/ai-mcp";
 import type { Caps } from "../core/config.ts";
-import { isAuthRequired, isPlugboardError, PlugboardError, ServerFault } from "../core/errors.ts";
-import { reportToolCall, type ToolCallFailure, toolCallFailure } from "../core/tool-call.ts";
+import { isAuthRequired, PlugboardError, ServerFault } from "../core/errors.ts";
+import {
+  reportToolCall,
+  type ToolCallFailure,
+  toolCallFailure,
+  toolErrorText,
+} from "../core/tool-call.ts";
 import type { Runtime, RuntimeConnection, ToolCallEvent, ToolDef } from "../core/types.ts";
 import { LiveConnection, listing } from "./clients.ts";
 
@@ -171,7 +176,7 @@ function modelError(
   failure: ToolCallFailure,
   redact: (text: string) => string,
 ): Error {
-  const { error, event } = failure;
+  const { error } = failure;
   if (isAuthRequired(error)) {
     const { connectorSlug: connector, connectUrl: url } = error.details;
     turn.session.authRequired({ connector, ...(url !== undefined && { url }) });
@@ -181,15 +186,7 @@ function modelError(
     logFailure(turn, `tool ${exposedName} failed`, failure);
     return error;
   }
-  // The tool itself reported an error: the model gets all of its text. The text of a transport
-  // failure can be a whole error page, so that one is the short form.
-  const fromTool =
-    isPlugboardError(error, "upstream_error") &&
-    error !== thrown &&
-    error.details.status === undefined;
-  if (fromTool) return new Error(redact(thrown instanceof Error ? thrown.message : String(thrown)));
-  const detail = event.message === error.message ? "" : `: ${event.message}`;
-  return new Error(`${error.message}${detail}`);
+  return new Error(toolErrorText(thrown, failure, redact));
 }
 
 function logFailure(turn: Turn, what: string, { error, event }: ToolCallFailure): void {
