@@ -38,8 +38,32 @@ export type Resolution =
   | { state: "auth_required"; scope: ConnectionScope; reason: Reason; row: Connection | undefined };
 
 /** Why a connection that is not active cannot be used: a pending one was never connected. */
-const reasonFor = (row: Connection | null | undefined): Reason =>
+export const reasonFor = (row: Connection | null | undefined): Reason =>
   row?.status === "needs_reauth" ? "needs_reauth" : "not_connected";
+
+/** The `auth_required` error of a connector whose connection in `scope` cannot be used. */
+export function authRequiredError(
+  config: Pick<ResolvedConfig, "connectUrl">,
+  { connector, scope }: { connector: Connector; scope: ConnectionScope },
+  reason: Reason,
+  connectionId?: string,
+): PlugboardError<"auth_required"> {
+  const connectUrl = config.connectUrl?.({ id: connector.id, slug: connector.slug });
+  return new PlugboardError(
+    "auth_required",
+    reason === "needs_reauth"
+      ? "The connection needs to be authorized again"
+      : "The connection is not connected",
+    {
+      connectorId: connector.id,
+      connectorSlug: connector.slug,
+      ...(connectionId !== undefined && { connectionId }),
+      scope,
+      reason,
+      ...(connectUrl !== undefined && { connectUrl }),
+    },
+  );
+}
 
 /**
  * connections.md §1: steps 1–5 for one connector. `rows` are the organization's shared
@@ -167,27 +191,8 @@ export function createRuntime(deps: RuntimeDeps): RuntimeApi {
   const clients = new ClientCache();
   const sources = new WeakMap<RuntimeConnection, Source>();
 
-  function authRequired(
-    { connector, scope }: Source,
-    reason: Reason,
-    connectionId?: string,
-  ): PlugboardError<"auth_required"> {
-    const connectUrl = config.connectUrl?.({ id: connector.id, slug: connector.slug });
-    return new PlugboardError(
-      "auth_required",
-      reason === "needs_reauth"
-        ? "The connection needs to be authorized again"
-        : "The connection is not connected",
-      {
-        connectorId: connector.id,
-        connectorSlug: connector.slug,
-        ...(connectionId !== undefined && { connectionId }),
-        scope,
-        reason,
-        ...(connectUrl !== undefined && { connectUrl }),
-      },
-    );
-  }
+  const authRequired = (source: Source, reason: Reason, connectionId?: string) =>
+    authRequiredError(config, source, reason, connectionId);
 
   /**
    * The stored header values of a connection with `auth_type = headers`. Throws a plain error when
