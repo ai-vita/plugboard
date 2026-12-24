@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PlugboardProvider } from "plugboard/react";
 import type { ReactNode } from "react";
 
 import { NavLinks } from "@/components/nav-links";
@@ -25,7 +26,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <SignOutButton />
         </div>
       </header>
-      <main className="mx-auto w-full max-w-4xl flex-1 p-6">{children}</main>
+      <main className="mx-auto w-full max-w-4xl flex-1 p-6">
+        {/* The provider caches API answers, which belong to one organization: a switch starts anew. */}
+        <PlugboardProvider key={activeOrg?.id}>{children}</PlugboardProvider>
+      </main>
     </div>
   );
 }
