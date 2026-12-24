@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, us
 import { QueryCache } from "./cache.ts";
 import { createPlugboardClient, DEFAULT_BASE_PATH, type PlugboardClient } from "./client.ts";
 import { ConnectReturnStore } from "./connect-return.ts";
+import { loadKey } from "./skill-file.ts";
 
 export interface PlugboardProviderProps {
   /** Where the host mounted the handler; default `/api/plugboard`. */
@@ -49,7 +50,7 @@ export function PlugboardProvider({
     });
     return {
       client,
-      cache: new QueryCache((key) => client.request("GET", key)),
+      cache: new QueryCache((key) => loadKey(client, key)),
       connectReturn: new ConnectReturnStore(),
       navigate: (url) => {
         if (navigateRef.current) navigateRef.current(url);

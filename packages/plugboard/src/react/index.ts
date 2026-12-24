@@ -13,7 +13,13 @@ export type {
   Tier,
   ToolDef,
 } from "../core/types.ts";
-export type { ConnectionView, ConnectorView, RegistryResult, TokenView } from "../core/views.ts";
+export type {
+  ConnectionView,
+  ConnectorView,
+  RegistryResult,
+  SkillView,
+  TokenView,
+} from "../core/views.ts";
 export type { QueryState } from "./cache.ts";
 export {
   isPlugboardClientError,
@@ -47,6 +53,22 @@ export {
 } from "./connectors.ts";
 export { PlugboardProvider, type PlugboardProviderProps, usePlugboardClient } from "./provider.tsx";
 export type { MutationState, QueryResult } from "./query.ts";
+export type { SkillFileContent } from "./skill-file.ts";
+export {
+  type CreateSkillInput,
+  type InstallSkillInput,
+  type SkillDetail,
+  type SkillMutations,
+  type SkillScope,
+  type SkillSearchResult,
+  type SkillUpdateCheck,
+  type UploadSkillInput,
+  useSkill,
+  useSkillFile,
+  useSkillMutations,
+  useSkillSearch,
+  useSkills,
+} from "./skills.ts";
 export {
   type AccessTokens,
   type CreateAccessTokenInput,
