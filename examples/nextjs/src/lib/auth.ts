@@ -6,11 +6,33 @@ import { organization } from "better-auth/plugins";
 import { getDb } from "./db";
 import * as schema from "./schema";
 
+/**
+ * Deletes what Plugboard keeps for a deleted organization or a removed member (integration.md §7).
+ * Imported on use: plugboard.ts imports this file, and pages that only read the session do not
+ * need Plugboard.
+ */
+async function purge(target: { orgId: string; userId?: string }) {
+  const { getCaps } = await import("./plugboard");
+  await getCaps().api.purge(target);
+}
+
 function createAuth() {
   return betterAuth({
     database: drizzleAdapter(getDb(), { provider: "pg", schema }),
     emailAndPassword: { enabled: true },
-    plugins: [organization(), nextCookies()],
+    // Better Auth has no hook for a member who leaves, so their Plugboard data would stay. An
+    // admin removes them instead.
+    disabledPaths: ["/organization/leave"],
+    plugins: [
+      organization({
+        organizationHooks: {
+          afterDeleteOrganization: ({ organization }) => purge({ orgId: organization.id }),
+          afterRemoveMember: ({ member }) =>
+            purge({ orgId: member.organizationId, userId: member.userId }),
+        },
+      }),
+      nextCookies(),
+    ],
   });
 }
 

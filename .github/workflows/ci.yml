@@ -30,6 +30,12 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm registry:build
+      # Fails when a schema change, also one of Plugboard's own tables, has no migration.
+      - name: The example's migrations are up to date
+        run: |
+          pnpm --filter @ai-vita/plugboard-example db:generate
+          git add --intent-to-add examples/nextjs/drizzle
+          git diff --exit-code -- examples/nextjs/drizzle
 
   e2e:
     name: Example app E2E (Playwright)
