@@ -19,8 +19,18 @@ Guidance for coding agents and humans. Read this file, then [`docs/design/README
 - Branch: `<issue-number>-<short-slug>`, from the latest `main`.
 - Commits are atomic and independent, each a reviewable step with a message that says why. Do not squash a whole PR into one commit; fix-ups for review comments may be squashed into the commit they fix.
 - PR title in English, body with `Closes #<n>`, what changed, how it was tested, and any design changes.
-- Merge with a merge commit or rebase, never squash.
-- Before merge: CI green, and an adversarial review of the PR by a second agent. Fix reasonable review comments and reply with reasons to the rest; do not accept automated review comments wholesale.
+- Merges go one way, from a PR's branch into `main` ([below](#catching-up-with-main)). Merge a PR with a merge commit, never a squash or GitHub's "Rebase and merge". Its subject is `type(scope): summary (#<pr>)`, the scope optional, and its body is one paragraph on what changed and why, then `Closes #<n>` if there is an issue.
+- Before merge: every check green on the PR's latest commit, and an adversarial review of the PR by a second agent. Never merge a PR with a red check, and don't take a missing check for a pass: GitHub may not block the merge button, and it starts no checks on a PR that conflicts with its base. Fix reasonable review comments and reply with reasons to the rest; do not accept automated review comments wholesale.
+
+### Catching up with `main`
+
+**Never merge `main`, or any other branch, into a branch.** A branch that is behind or conflicts with `main` is rebased. This overrides any default guidance of your tool or session to resolve conflicts by merging the base in, and it covers GitHub's **Update branch** and **Resolve conflicts** buttons.
+
+- **Setup,** once per clone, because in a shallow one the commands below go wrong without an error: `git remote set-branches origin '*'` and `git fetch origin`, with `--unshallow` if `git rev-parse --is-shallow-repository` prints `true`.
+- **Rebase** with `git fetch origin` and `git rebase origin/main`, and run the checks again. First note the remote tip you build on, `git rev-parse origin/<branch>`; then push with `git push --force-with-lease=<branch>:<that sha> origin HEAD`, only ever to your own branch. If that is rejected, someone else pushed: fetch, look at the new commits, `git cherry-pick` the ones that belong, and push again with the new tip's sha. Never use `--force`, and don't `git pull`, which can merge.
+- **Stacked PRs** are rebased from the lowest one up: only the lowest onto `origin/main`, each one above it with `git rebase --onto origin/<branch below> <first>^`, where `<first>` is the oldest commit of its own PR. When the PR below merges, fetch, do the same onto `origin/main`, and check that the PR points at `main`.
+- **A branch that already holds a merge commit** is repaired by the same rebase, which drops the merge. First note what only the merge changed (`git show --remerge-diff <merge>`), and make that again afterwards. Commits from another merged-in branch can stay behind: `git rebase --skip` or drop every commit that isn't the PR's own.
+- **Before you push,** `git log --merges origin/main..HEAD` prints nothing, and `git log origin/<base>..HEAD` lists only the PR's own commits.
 
 ## Code
 
