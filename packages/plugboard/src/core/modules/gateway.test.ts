@@ -575,6 +575,22 @@ describe("failures", () => {
     ]);
   });
 
+  test("an error result that cannot be redacted is still a reported tool error", async () => {
+    const structuredContent = `{"a":${"[".repeat(5000)}${"]".repeat(5000)}}`;
+    const { open, events } = await failing(
+      "tools/call",
+      (id) =>
+        new Response(
+          `{"jsonrpc":"2.0","id":${id},"result":{"content":[],"isError":true,` +
+            `"structuredContent":${structuredContent}}}`,
+          { headers: { "content-type": "application/json" } },
+        ),
+    );
+    const { call } = await open();
+    expect(await call("notion_cached_tool")).toMatchObject({ isError: true });
+    expect(events).toMatchObject([{ ok: false, error: { code: "upstream_error" } }]);
+  });
+
   test("a tool that is listed twice is offered once", async () => {
     const twice = [def("echo", readOnly), def("echo")];
     const { open } = await failing("nothing", () => new Response(), twice);

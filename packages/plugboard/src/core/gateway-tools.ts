@@ -83,7 +83,7 @@ function unknownTool(name: string, tools: readonly Offered[]): CallToolResult {
   return toolError(`Unknown tool ${JSON.stringify(shown)}.${hint}`);
 }
 
-/** `result` with every string redacted: a server may repeat a rejected key in a tool's error. */
+/** `result` with every string value redacted: a server may repeat a rejected key in a tool's error. */
 const redacted = (result: CallToolResult, redact: (text: string) => string): CallToolResult =>
   JSON.parse(JSON.stringify(result, (_key, v) => (typeof v === "string" ? redact(v) : v)));
 
@@ -207,6 +207,8 @@ export function gatewayTools(deps: ModuleDeps, { orgId, userId }: GatewayContext
       // against a schema that this shared client may have listed: the caller gets it as it is.
       const options = { signal, toolDefinition: def as Tool };
       result = await client.callTool({ name: def.name, arguments: input }, options);
+      // Inside the try: a result nested too deeply to walk is a failed call like any other.
+      if (result.isError && conn.transport) result = redacted(result, conn.transport.redact);
     } catch (thrown) {
       const failure = failureOf(conn, thrown);
       await report({ ok: false, error: failure.event });
@@ -214,7 +216,6 @@ export function gatewayTools(deps: ModuleDeps, { orgId, userId }: GatewayContext
     }
     if (result.isError) {
       // The tool's own error: the client gets all of it, and the host hears of a failed call.
-      if (conn.transport) result = redacted(result, conn.transport.redact);
       const { event } = toolCallFailure(new Error(resultText(result)));
       await report({ ok: false, error: event });
     } else {
