@@ -9,6 +9,10 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^plugboard\/react$/, replacement: from("../packages/plugboard/src/react/index.ts") },
+      {
+        find: /^@\/components\/(plugboard-[a-z-]+)$/,
+        replacement: from("./registry/plugboard/$1/$1.tsx"),
+      },
       { find: /^@\/components\/ui\//, replacement: from("../examples/nextjs/src/components/ui/") },
       { find: /^@\/lib\/utils$/, replacement: from("../examples/nextjs/src/lib/utils.ts") },
     ],
