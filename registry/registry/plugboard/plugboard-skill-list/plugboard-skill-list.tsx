@@ -4,7 +4,7 @@
 // ones, each with its source, a switch to turn it off and on, and delete. Data comes only
 // through `useSkills` and `useSkillMutations`.
 
-import { type SkillView, useSkillMutations, useSkills } from "plugboard/react";
+import { describeError, type SkillView, useSkillMutations, useSkills } from "plugboard/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -144,7 +144,7 @@ function SkillRow({
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {error.message}
+          {describeError(error)}
         </p>
       )}
     </li>
@@ -157,7 +157,7 @@ export function PlugboardSkillList({
   className,
 }: PlugboardSkillListProps) {
   const skills = useSkills();
-  const list = useRef<HTMLUListElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   return (
     <Card className={className}>
       <CardHeader>
@@ -168,31 +168,34 @@ export function PlugboardSkillList({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {skills.error && !skills.data ? (
+        {skills.error && (
           <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
-            Could not load the skills: {skills.error.message}
+            Could not load the skills: {describeError(skills.error)}
             <Button type="button" variant="outline" size="sm" onClick={() => skills.refetch()}>
               Try again
             </Button>
           </div>
-        ) : !skills.data ? (
-          <p className="text-sm text-muted-foreground">Loading skills…</p>
-        ) : skills.data.length > 0 ? (
-          <ul ref={list} tabIndex={-1} aria-label="Skills" className="divide-y outline-none">
-            {skills.data.map((skill) => (
-              <SkillRow
-                key={skill.id}
-                skill={skill}
-                canManage={skill.scope === "personal" || canManageOrg}
-                href={skillHref?.(skill)}
-                // The row and its buttons go away, so keep focus in the list.
-                onDeleted={() => list.current?.focus()}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">There are no skills yet.</p>
         )}
+        <div ref={content} tabIndex={-1} className="outline-none">
+          {skills.isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading skills…</p>
+          ) : skills.data?.length === 0 ? (
+            <p className="text-sm text-muted-foreground">There are no skills yet.</p>
+          ) : (
+            <ul aria-label="Skills" className="divide-y">
+              {skills.data?.map((skill) => (
+                <SkillRow
+                  key={skill.id}
+                  skill={skill}
+                  canManage={skill.scope === "personal" || canManageOrg}
+                  href={skillHref?.(skill)}
+                  // The row and its buttons go away, so keep focus in the list.
+                  onDeleted={() => content.current?.focus()}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

@@ -88,7 +88,7 @@ describe("PlugboardSkillList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete report (personal)" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete report (personal)" }));
     await waitFor(() => expect(rows()).toHaveLength(1));
-    expect(document.activeElement).toBe(list);
+    expect(document.activeElement).toBe(list.parentElement);
     expect(api.callsOf("skills.delete").map((c) => c.path)).toEqual(["/skills/skl_own"]);
   });
 

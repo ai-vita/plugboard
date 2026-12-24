@@ -52,17 +52,16 @@ export function PlugboardSkillEditor({
   className,
 }: PlugboardSkillEditorProps) {
   const { data: skill, error, refetch } = useSkill(skillId);
+  const loadError = error && (
+    <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
+      Could not load the skill: {describeError(error)}
+      <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
+        Try again
+      </Button>
+    </div>
+  );
   if (!skill) {
-    return error ? (
-      <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
-        Could not load the skill: {describeError(error)}
-        <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
-          Try again
-        </Button>
-      </div>
-    ) : (
-      <p className="text-sm text-muted-foreground">Loading the skill…</p>
-    );
+    return loadError || <p className="text-sm text-muted-foreground">Loading the skill…</p>;
   }
   const canManage = skill.scope === "personal" || canManageOrg;
   return (
@@ -72,6 +71,8 @@ export function PlugboardSkillEditor({
         <CardDescription>{skill.description}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
+        {/* The skill may be deleted by now; the files below keep unsaved text. */}
+        {loadError}
         {skill.source.type === "github" && (
           <GitHubSource skillId={skill.id} source={skill.source} canManage={canManage} />
         )}
@@ -183,14 +184,13 @@ interface Draft {
 /** What the editor knows of one file; kept above the open file, so switching files loses nothing. */
 interface FileState {
   draft?: Draft;
-  saving?: boolean;
+  /** One change at a time, so that a save cannot bring back a file that is being deleted. */
+  busy?: "saving" | "deleting";
+  /** Also set for a file just created, which the skill's file list may not have yet. */
   saved?: boolean;
+  /** Why the last save or delete failed. */
   error?: PlugboardClientError;
 }
-
-/** The refusal of `writeFile` itself, which the warning about a changed file explains better. */
-const isStale = (error: PlugboardClientError | undefined) =>
-  error?.code === "conflict" && error.status === 0;
 
 /** A textarea holds `\n` only, so files with other line ends are edited with it. */
 const toLf = (text: string) => text.replace(/\r\n?/g, "\n");
@@ -202,7 +202,7 @@ function withLineEndsOf(original: string, text: string): string {
 }
 
 function Files({ skill, canManage }: { skill: SkillDetail; canManage: boolean }) {
-  const { writeFile } = useSkillMutations();
+  const { writeFile, deleteFile } = useSkillMutations();
   const [selected, setSelected] = useState(SKILL_MD);
   const [states, setStates] = useState<ReadonlyMap<string, FileState>>(new Map());
   const panel = useRef<HTMLElement>(null);
@@ -213,7 +213,10 @@ function Files({ skill, canManage }: { skill: SkillDetail; canManage: boolean })
     .filter(([path, state]) => state.draft && !existing.includes(path))
     .map(([path]) => path);
   const paths = [...existing, ...deleted];
-  const path = paths.includes(selected) ? selected : SKILL_MD;
+  const path = paths.includes(selected) || states.get(selected)?.saved ? selected : SKILL_MD;
+
+  const shown = useRef(path);
+  shown.current = path;
 
   const patch = (file: string, change: (state: FileState) => FileState) =>
     setStates((all) => new Map(all).set(file, change(all.get(file) ?? {})));
@@ -226,15 +229,42 @@ function Files({ skill, canManage }: { skill: SkillDetail; canManage: boolean })
     return () => window.removeEventListener("beforeunload", ask);
   }, [unsaved]);
 
+  const failed = (file: string, cause: unknown) =>
+    patch(file, (state) => ({ ...state, busy: undefined, error: cause as PlugboardClientError }));
+
+  function discard(file: string) {
+    patch(file, () => ({}));
+    panel.current?.focus(); // the button that had it is gone
+  }
+
+  function open(file: string) {
+    if (!paths.includes(file)) patch(file, () => ({ saved: true })); // just created
+    setSelected(file);
+  }
+
+  async function remove(file: string) {
+    patch(file, (state) => ({ ...state, busy: "deleting", saved: false, error: undefined }));
+    try {
+      await deleteFile(skill.id, file);
+    } catch (cause) {
+      failed(file, cause);
+      return;
+    }
+    patch(file, () => ({}));
+    if (shown.current !== file) return; // the member went on to another file
+    setSelected(SKILL_MD);
+    panel.current?.focus();
+  }
+
   /** `original` is the version that the save replaces; null when the file does not exist. */
   async function save(file: string, text: string, original: string | null) {
-    patch(file, (state) => ({ ...state, saving: true, saved: false, error: undefined }));
-    const content = withLineEndsOf(original ?? "", text);
+    const lineEnds = original ?? states.get(file)?.draft?.base ?? "";
+    const content = withLineEndsOf(lineEnds, text);
+    patch(file, (state) => ({ ...state, busy: "saving", saved: false, error: undefined }));
     try {
       await writeFile(skill.id, file, content, { base: original });
     } catch (cause) {
-      const error = cause as PlugboardClientError;
-      patch(file, (state) => ({ ...state, saving: false, error }));
+      failed(file, cause);
       return;
     }
     patch(file, ({ draft }) =>
@@ -269,7 +299,7 @@ function Files({ skill, canManage }: { skill: SkillDetail; canManage: boolean })
             </li>
           ))}
         </ul>
-        {canManage && <NewFile skillId={skill.id} paths={paths} onOpen={setSelected} />}
+        {canManage && <NewFile skillId={skill.id} paths={paths} onOpen={open} />}
       </div>
       <section
         ref={panel}
@@ -285,7 +315,7 @@ function Files({ skill, canManage }: { skill: SkillDetail; canManage: boolean })
               patch(path, (state) => ({ ...state, draft: { text, base: state.draft?.base ?? "" } }))
             }
             onSave={(text) => save(path, text, null)}
-            onDiscard={() => patch(path, () => ({}))}
+            onDiscard={() => discard(path)}
           />
         ) : (
           <FileEditor
@@ -296,11 +326,8 @@ function Files({ skill, canManage }: { skill: SkillDetail; canManage: boolean })
             state={states.get(path) ?? {}}
             patch={(change) => patch(path, change)}
             onSave={(text, original) => save(path, text, original)}
-            onDeleted={() => {
-              patch(path, () => ({}));
-              setSelected(SKILL_MD);
-              panel.current?.focus(); // the button that had it is gone
-            }}
+            onDiscard={() => discard(path)}
+            onDelete={() => void remove(path)}
           />
         )}
       </section>
@@ -361,28 +388,35 @@ function SaveBar({
   onDiscard,
 }: {
   state: FileState;
-  onSave(text: string): void;
+  /** Null when the text cannot be saved. */
+  onSave: ((text: string) => void) | null;
   onDiscard(): void;
 }) {
-  const { draft, saving, saved } = state;
+  const { draft, busy, saved, error } = state;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Button
         type="button"
-        disabled={!draft || saving}
+        disabled={!draft || !onSave || busy !== undefined}
         onClick={() => {
-          if (draft) onSave(draft.text);
+          if (draft) onSave?.(draft.text);
         }}
       >
         Save
       </Button>
       {draft && (
-        <Button type="button" variant="ghost" disabled={saving} onClick={onDiscard}>
+        <Button type="button" variant="ghost" disabled={busy !== undefined} onClick={onDiscard}>
           Discard changes
         </Button>
       )}
       <span role="status" className="text-sm text-muted-foreground">
-        {saving ? "Saving…" : draft ? "Unsaved changes" : saved && "Saved"}
+        {busy === "saving"
+          ? "Saving…"
+          : draft
+            ? error
+              ? "Not saved"
+              : "Unsaved changes"
+            : saved && "Saved"}
       </span>
     </div>
   );
@@ -428,7 +462,8 @@ function FileEditor({
   state,
   patch,
   onSave,
-  onDeleted,
+  onDiscard,
+  onDelete,
 }: {
   skillId: string;
   path: string;
@@ -436,10 +471,10 @@ function FileEditor({
   state: FileState;
   patch(change: (state: FileState) => FileState): void;
   onSave(text: string, original: string): void;
-  onDeleted(): void;
+  onDiscard(): void;
+  onDelete(): void;
 }) {
   const file = useSkillFile(skillId, path);
-  const { deleteFile, isPending: deleting, error: deleteError, reset } = useSkillMutations();
   const [confirming, setConfirming] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -462,9 +497,11 @@ function FileEditor({
     return loadError || <p className="text-sm text-muted-foreground">Loading {path}…</p>;
   }
 
-  const { draft } = state;
+  const { draft, busy } = state;
   const original = file.data.text;
   const changed = draft !== undefined && draft.base !== original;
+  // The refusal of `writeFile` itself (status 0), which the warning below explains better.
+  const stale = changed && state.error?.code === "conflict" && state.error.status === 0;
 
   function confirm(next: boolean) {
     moved.current = true;
@@ -472,15 +509,12 @@ function FileEditor({
   }
 
   function edit(text: string, loaded: string) {
-    patch((current) => ({
-      ...current,
-      saved: false,
+    patch((current) =>
       // While a save runs, the old text is a change to what is being saved.
-      draft:
-        text === toLf(loaded) && !current.saving
-          ? undefined
-          : { text, base: current.draft?.base ?? loaded },
-    }));
+      text === toLf(loaded) && !current.busy
+        ? {}
+        : { ...current, saved: false, draft: { text, base: current.draft?.base ?? loaded } },
+    );
   }
 
   return (
@@ -495,12 +529,9 @@ function FileEditor({
                   type="button"
                   variant="destructive"
                   size="sm"
-                  disabled={deleting}
+                  disabled={busy !== undefined}
                   aria-label={`Confirm delete ${path}`}
-                  onClick={() => {
-                    // A failure is shown from `deleteError`.
-                    deleteFile(skillId, path).then(onDeleted, () => confirm(false));
-                  }}
+                  onClick={onDelete}
                 >
                   Delete
                 </Button>
@@ -509,7 +540,7 @@ function FileEditor({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={deleting}
+                  disabled={busy === "deleting"}
                   aria-label={`Cancel deleting ${path}`}
                   onClick={() => confirm(false)}
                 >
@@ -522,12 +553,9 @@ function FileEditor({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={state.saving}
+                disabled={busy !== undefined}
                 aria-label={`Delete ${path}`}
-                onClick={() => {
-                  reset();
-                  confirm(true);
-                }}
+                onClick={() => confirm(true)}
               >
                 Delete
               </Button>
@@ -537,7 +565,7 @@ function FileEditor({
       </div>
       {/* The text below is then from an earlier load. */}
       {loadError}
-      {original === null ? (
+      {original === null && !draft ? (
         <p className="text-sm text-muted-foreground">
           This file is not text ({file.data.size.toLocaleString()} bytes), so it cannot be shown
           here.
@@ -546,30 +574,29 @@ function FileEditor({
         <>
           <Textarea
             aria-label={`Text of ${path}`}
-            value={draft?.text ?? toLf(original)}
-            readOnly={!canManage}
+            value={draft?.text ?? toLf(original ?? "")}
+            readOnly={!canManage || busy === "deleting"}
             spellCheck={false}
             className="min-h-96 font-mono text-xs"
-            onChange={(e) => edit(e.target.value, original)}
+            onChange={(e) => edit(e.target.value, original ?? "")}
           />
-          {changed && !state.saving && (
+          {changed && busy !== "saving" && (
             <p role="alert" className="text-sm text-destructive">
-              This file changed since you started to edit it. Saving replaces the new version;
-              discard your changes to see it.
+              {original === null
+                ? "This file was replaced by one that is not text, so your changes cannot be saved. Copy what you need, then discard them."
+                : "This file changed since you started to edit it. Saving replaces the new version; discard your changes to see it."}
             </p>
           )}
           {canManage && (
             <SaveBar
               state={state}
-              onSave={(text) => onSave(text, original)}
-              onDiscard={() => patch(() => ({}))}
+              onSave={original === null ? null : (text) => onSave(text, original)}
+              onDiscard={onDiscard}
             />
           )}
         </>
       )}
-      <ErrorText
-        error={deleteError ?? (changed && isStale(state.error) ? undefined : state.error)}
-      />
+      <ErrorText error={stale ? undefined : state.error} />
     </>
   );
 }

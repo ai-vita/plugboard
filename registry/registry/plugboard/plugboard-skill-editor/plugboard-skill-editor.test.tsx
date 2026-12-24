@@ -230,6 +230,77 @@ describe("PlugboardSkillEditor", () => {
     expect((await textOf("references/style.md")).value).toBe("an hour of work.");
   });
 
+  test("unsaved text stays when the file becomes one that is not text", async () => {
+    const text = await renderEditor();
+    skills.files.skl_1 = { "SKILL.md": new Uint8Array([0xff]) };
+    type(text, "mine");
+    fireEvent.click(button("Save"));
+    expect((await screen.findByRole("alert")).textContent).toContain("Copy what you need");
+    expect(text.value).toBe("mine");
+    expect(button("Save").disabled).toBe(true);
+    fireEvent.click(button("Discard changes"));
+    screen.getByText(/This file is not text/);
+  });
+
+  test("a file cannot be deleted while it is saved, or saved while it is deleted", async () => {
+    const running: (() => void)[] = [];
+    const wait = () => new Promise<undefined>((resolve) => running.push(() => resolve(undefined)));
+    api.on({ "skills.writeFile": wait, "skills.deleteFile": wait });
+    await renderEditor();
+    fireEvent.click(button("references/style.md"));
+    type(await textOf("references/style.md"), "mine");
+    fireEvent.click(button("Delete references/style.md"));
+    fireEvent.click(button("Save"));
+    const confirm = button("Confirm delete references/style.md");
+    expect(confirm.disabled).toBe(true);
+    await waitFor(() => expect(running).toHaveLength(1));
+    await act(async () => running[0]?.());
+    expect(confirm.disabled).toBe(false);
+    type(await textOf("references/style.md"), "more");
+    fireEvent.click(confirm);
+    expect(button("Save").disabled).toBe(true);
+    expect((await textOf("references/style.md")).readOnly).toBe(true);
+    await waitFor(() => expect(running).toHaveLength(2));
+    // The member goes on to another file, and the finished delete does not pull them away.
+    fireEvent.click(button("SKILL.md"));
+    await textOf("SKILL.md");
+    button("SKILL.md").focus();
+    await act(async () => running[1]?.());
+    expect(document.activeElement).toBe(button("SKILL.md"));
+  });
+
+  test("going back to the old text clears the error of a failed save", async () => {
+    api.on({
+      "skills.writeFile": () => {
+        throw new PlugboardError("too_large", "Too large", { limit: 1 });
+      },
+    });
+    const text = await renderEditor();
+    type(text, "x");
+    fireEvent.click(button("Save"));
+    await screen.findByText("Not saved");
+    expect(screen.getByRole("alert").textContent).toBe("Too large");
+    type(text, "# pdf-tools\n");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("says that the skill is gone, and keeps the unsaved text", async () => {
+    const text = await renderEditor();
+    skills.skills = [];
+    type(text, "mine");
+    fireEvent.click(button("Save"));
+    await screen.findByText(/Could not load the skill: Skill not found/);
+    expect(text.value).toBe("mine");
+  });
+
+  test("a new file opens before the list of files has it", async () => {
+    await renderEditor();
+    api.on({ "skills.get": () => new Promise(() => {}) });
+    type(screen.getByLabelText("New file"), "new.md");
+    fireEvent.click(button("Add"));
+    expect((await textOf("new.md")).value).toBe("");
+  });
+
   test("a file that cannot be loaded again says so beside the old text", async () => {
     await renderEditor();
     fireEvent.click(button("references/style.md"));
