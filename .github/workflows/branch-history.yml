@@ -1,0 +1,31 @@
+name: Branch history
+
+# Fails a PR whose branch holds a merge commit: merges go one way, from a branch into main, and a
+# branch catches up by rebasing ("Catching up with main" in AGENTS.md). No branch filter, so a
+# stacked PR is checked before it points at main.
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  no-merge-commits:
+    name: No merge commits in the branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The PR's own head, not GitHub's test merge of it into the base, with the full history so
+      # that origin/main is there to compare with. The merge commits already on main are left out.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The full ref name, because a tag called origin/main would win over the branch.
+      - run: |
+          merges=$(git log --merges --format='%h %s' refs/remotes/origin/main..HEAD)
+          if [ -n "$merges" ]; then
+            echo "$merges"
+            echo "::error title=Merge commit in the branch::This branch holds the merge commits above, and merges only go from a branch into main. Rebase it as 'Catching up with main' in AGENTS.md says; in a stack, start with the lowest PR."
+            exit 1
+          fi

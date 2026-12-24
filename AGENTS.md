@@ -30,7 +30,7 @@ Guidance for coding agents and humans. Read this file, then [`docs/design/README
 - **Rebase** with `git fetch origin` and `git rebase origin/main`, and run the checks again. First note the remote tip you build on, `git rev-parse origin/<branch>`; then push with `git push --force-with-lease=<branch>:<that sha> origin HEAD`, only ever to your own branch. If that is rejected, someone else pushed: fetch, look at the new commits, `git cherry-pick` the ones that belong, and push again with the new tip's sha. Never use `--force`, and don't `git pull`, which can merge.
 - **Stacked PRs** are rebased from the lowest one up: only the lowest onto `origin/main`, each one above it with `git rebase --onto origin/<branch below> <first>^`, where `<first>` is the oldest commit of its own PR. When the PR below merges, fetch, do the same onto `origin/main`, and check that the PR points at `main`.
 - **A branch that already holds a merge commit** is repaired by the same rebase, which drops the merge. First note what only the merge changed (`git show --remerge-diff <merge>`), and make that again afterwards. Commits from another merged-in branch can stay behind: `git rebase --skip` or drop every commit that isn't the PR's own.
-- **Before you push,** `git log --merges origin/main..HEAD` prints nothing, and `git log origin/<base>..HEAD` lists only the PR's own commits.
+- **Before you push,** `git log --merges origin/main..HEAD` prints nothing, and `git log origin/<base>..HEAD` lists only the PR's own commits. The Branch history workflow runs the first command on every PR.
 
 ## Code
 
