@@ -67,6 +67,19 @@ describe("own only", () => {
   });
   const token = (userId: string): ResourceRef => ({ type: "token", id: "pat_1", userId });
 
+  test("a missing user or organization id may do nothing, whatever the host answers", async () => {
+    for (const check of [authorize, createAuthorize({ authorize: () => true })]) {
+      for (const empty of ["", undefined, null] as string[]) {
+        const noUser = { ...admin, userId: empty };
+        const own = personalConnection(empty);
+        expect(await outcome(check(noUser, "connector.read"))).toBe("forbidden");
+        expect(await outcome(check(noUser, "connection.personal.manage", own))).toBe("forbidden");
+        const noOrg = { ...admin, orgId: empty };
+        expect(await outcome(check(noOrg, "connector.read"))).toBe("forbidden");
+      }
+    }
+  });
+
   test.each<[string, Action, (u: string) => ResourceRef]>([
     ["personal connection", "connection.personal.manage", personalConnection],
     ["personal skill (manage)", "skill.personal.manage", personalSkill],

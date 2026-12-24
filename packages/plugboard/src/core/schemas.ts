@@ -257,9 +257,17 @@ export const connectApiOutput = z.discriminatedUnion("status", [
   z.object({ status: z.literal("redirect"), url: z.string(), setCookie: z.string() }),
 ]);
 
+/** The account label a user gives a connection: trimmed, and null when blank (connections.md §4). */
+export const accountLabelSchema = z
+  .string()
+  .trim()
+  .max(255)
+  .refine((label) => !label.includes("\u0000"), { message: "A label must not contain NUL" })
+  .transform((label) => label || null)
+  .nullable();
 export const updateConnectionBody = z.strictObject({
   scope: connectionScopeSchema,
-  accountLabel: z.string().max(255).nullable(),
+  accountLabel: accountLabelSchema,
 });
 export const deleteConnectionQuery = z.object({ scope: connectionScopeSchema });
 

@@ -45,6 +45,13 @@ function violatesOwnership(ctx: Context, action: Action, resource?: ResourceRef)
   }
 }
 
+/**
+ * An empty or missing user id would own the shared rows: stores keep them under the owner key ""
+ * (data-model.md §2), so its "personal" connection is the organization's. Missing is possible in a
+ * host that is not type-checked.
+ */
+const identified = (ctx: Context) => Boolean(ctx.userId && ctx.orgId);
+
 export type Authorize = (ctx: Context, action: Action, resource?: ResourceRef) => Promise<void>;
 
 /**
@@ -55,6 +62,7 @@ export type Authorize = (ctx: Context, action: Action, resource?: ResourceRef) =
 export function createAuthorize(config: Pick<ResolvedConfig, "authorize">): Authorize {
   return async (ctx, action, resource) => {
     const allowed =
+      identified(ctx) &&
       !violatesOwnership(ctx, action, resource) &&
       (config.authorize
         ? (await config.authorize(ctx, action, resource)) === true
