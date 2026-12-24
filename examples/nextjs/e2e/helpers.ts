@@ -31,3 +31,16 @@ export async function send(page: Page, message: string): Promise<void> {
   await page.getByLabel("Message").fill(message);
   await page.getByRole("button", { name: "Send" }).click();
 }
+
+/** Adds a connector by URL and ends on its page. */
+export async function addConnector(page: Page, title: string, url: string) {
+  await page.getByRole("link", { name: "Connectors", exact: true }).click();
+  await page.getByLabel("Title").fill(title);
+  await page.getByLabel("URL").fill(url);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+}
+
+/** One of the two connections on a connector's page. */
+export const connection = (page: Page, label: "Your connection" | "Organization connection") =>
+  page.getByRole("list", { name: "Connections" }).getByRole("listitem").filter({ hasText: label });

@@ -1,19 +1,18 @@
 import { type McpFixture, startMcpServer } from "@ai-vita/plugboard-fixtures";
 import { expect, type Page, test } from "@playwright/test";
 
-import { createOrg, openChat, send, signUp, uniqueEmail } from "./helpers";
+import {
+  addConnector,
+  connection,
+  createOrg,
+  openChat,
+  send,
+  signUp,
+  uniqueEmail,
+} from "./helpers";
 
 let mcp: McpFixture;
 test.afterEach(() => mcp.close());
-
-/** Adds a connector by URL and ends on its page. */
-async function addConnector(page: Page, title: string, url: string) {
-  await page.getByRole("link", { name: "Connectors", exact: true }).click();
-  await page.getByLabel("Title").fill(title);
-  await page.getByLabel("URL").fill(url);
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
-}
 
 /** Invites a member on /orgs and returns the link that accepts the invitation. */
 async function invite(page: Page, email: string): Promise<string> {
@@ -23,8 +22,6 @@ async function invite(page: Page, email: string): Promise<string> {
   return invitation.locator("code").innerText();
 }
 
-const connection = (page: Page, label: "Your connection" | "Organization connection") =>
-  page.getByRole("list", { name: "Connections" }).getByRole("listitem").filter({ hasText: label });
 const tool = (page: Page, name: string) =>
   page.getByRole("list", { name: "Tools" }).getByRole("listitem").filter({ hasText: name });
 const answer = (page: Page) => page.getByTestId("message-assistant").last();
