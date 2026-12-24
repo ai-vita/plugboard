@@ -23,6 +23,8 @@ function createAuth() {
     // Better Auth has no hook for a member who leaves, so their Plugboard data would stay. An
     // admin removes them instead.
     disabledPaths: ["/organization/leave"],
+    // A production server allows three sign-ups in ten seconds, fewer than the E2E tests need.
+    ...(process.env.PLUGBOARD_E2E === "1" && { rateLimit: { enabled: false } }),
     plugins: [
       organization({
         organizationHooks: {
