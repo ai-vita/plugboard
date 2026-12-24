@@ -60,7 +60,7 @@ export async function connectUpstream(
   });
   const client = new Client({ name: deps.config.appName, version: CLIENT_VERSION });
   try {
-    await client.connect(transport);
+    await client.connect(transport, options.signal ? { signal: options.signal } : undefined);
   } catch (error) {
     await client.close().catch(() => {});
     throw error;
