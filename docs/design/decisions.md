@@ -26,3 +26,4 @@
 | D22 | Registry items build on the host's shadcn primitives through `registryDependencies` and are tested against the example app's copies of them ([client.md](client.md) §2, [testing.md](testing.md) §1) | 2026-12-23 |
 | D23 | Skill search uses skills.sh's keyless `/api/search`, as its CLI does, because the documented API needs a Vercel token; results name a skill, not a folder, so an install can look the folder up by name ([skills.md](skills.md) §3) | 2026-12-24 |
 | D24 | Skill archives are read with `modern-tar` and `yauzl`, in memory, under bounds on the archive as well as the skill; the host's GitHub token is never sent with a download ([skills.md](skills.md) §3, §6) | 2026-12-24 |
+| D25 | The harness plugin offers its tools through `discoverTools`, so a connector tool that clashes with a host tool is left out instead of failing the turn, and a turn waits at most 15 seconds for one connector ([runtime.md](runtime.md) §2) | 2026-12-24 |

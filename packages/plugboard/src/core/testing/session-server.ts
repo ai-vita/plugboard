@@ -4,7 +4,7 @@
 import type { CheckedFetch } from "../types.ts";
 
 /** A 2025-era server: `initialize` starts a session, and an unknown session id is refused. */
-export function sessionServer(options: { unknownSession: 400 | 404 }) {
+export function sessionServer(options: { unknownSession: 400 | 404; tools?: unknown[] }) {
   const live = new Set<string>();
   let count = 0;
   const fetch: CheckedFetch = async (_url, init) => {
@@ -29,7 +29,9 @@ export function sessionServer(options: { unknownSession: 400 | 404 }) {
     if (!live.has(session))
       return new Response("session not found", { status: options.unknownSession });
     if (message.id === undefined) return new Response(null, { status: 202 });
-    return answer({ tools: [{ name: "echo", inputSchema: { type: "object" } }] });
+    if (message.method === "tools/call")
+      return answer({ content: [{ type: "text", text: `called in ${session}` }] });
+    return answer({ tools: options.tools ?? [{ name: "echo", inputSchema: { type: "object" } }] });
   };
   return { fetch, restart: () => live.clear() };
 }
