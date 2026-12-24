@@ -256,6 +256,16 @@ describe("authentication", () => {
     expect(await res.json()).toMatchObject({ error: { code: "too_large" } });
     expect((await post("{", value)).status).toBe(400);
   });
+
+  test("a batch is refused before any of it runs", async () => {
+    const { store, connector, connect, token, post } = setup();
+    await connect(await connector(), null);
+    const list = vi.spyOn(store.connectors, "list");
+    const res = await post(` \n[${ping},${ping}]`, (await token()).value);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ id: null, error: { code: -32600 } });
+    expect(list).not.toHaveBeenCalled();
+  });
 });
 
 describe("whose connection is used", () => {

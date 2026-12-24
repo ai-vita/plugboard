@@ -9,6 +9,7 @@ External clients such as Claude Code and Cursor get one URL with every connector
 - `POST ${baseURL}${basePath}/mcp`: Streamable HTTP, stateless (no session id), using the MCP SDK v2 server (`@modelcontextprotocol/server`). A new server and transport are created per request. `GET` and `DELETE` answer 405.
   - It serves both the 2025 protocol versions and 2026-07-28 (`createMcpHandler`). The only capability is `tools`, without `listChanged`: a client sees a change the next time it lists.
   - The order is: token (401 before the body is read), body limit ([security.md](security.md) §3; 413), then the SDK, which answers a wrong media type or invalid JSON as a JSON-RPC error.
+  - A JSON-RPC batch is refused with 400. Only protocol version 2025-03-26 has batches, and one small request could start 100 listings of every connector at once, which a host's rate limit would count as one.
   - A failure of Plugboard itself, such as a store that is down, is logged with `console.error`; the client gets the JSON-RPC error "Internal error", because the SDK would send it the message of whatever a handler throws. While the token is looked up, it is the host's 500 like in any route.
 - Authentication (v1): `Authorization: Bearer pbat_…`, a personal access token.
   - Format: `pbat_` + 32 random bytes in base64url. Shown once at creation.

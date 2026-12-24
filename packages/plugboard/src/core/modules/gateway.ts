@@ -29,6 +29,16 @@ async function orInternalError<T>(work: Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * One request would run up to 100 listings or calls at once, unseen by a host's rate limit.
+ * Batches exist only in protocol version 2025-03-26 (gateway.md §2).
+ */
+function batchRefused(): Response {
+  const message = "Invalid Request: batches are not supported, send one message per request";
+  const error = { code: ProtocolErrorCode.InvalidRequest, message };
+  return Response.json({ jsonrpc: "2.0", id: null, error }, { status: 400 });
+}
+
 /** A new MCP server for one request. */
 function createServer(deps: ModuleDeps, ctx: GatewayContext): Server {
   const tools = gatewayTools(deps, ctx);
@@ -54,6 +64,7 @@ export const gatewayModule: Module = {
         if (!ctx) return gatewayUnauthorized();
         // Read here for the body limit (security.md §3); the SDK gets a request it can still read.
         const body = await readBody(req, BODY_LIMITS.json);
+        if (/^\s*\[/.test(new TextDecoder().decode(body))) return batchRefused();
         const { url, method, headers, signal } = req;
         const request = new Request(url, {
           method,
