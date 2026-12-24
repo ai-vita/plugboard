@@ -28,6 +28,7 @@ describe("resolveConfig", () => {
       appName: "Plugboard",
       connectionModes: { shared: true, personal: true },
       registry: { enabled: true, url: "https://registry.modelcontextprotocol.io" },
+      skillSearch: { enabled: true, url: "https://skills.sh" },
       github: { apiUrl: "https://api.github.com", codeloadUrl: "https://codeload.github.com" },
       dangerouslyAllowPrivateNetwork: false,
     });

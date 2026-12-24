@@ -279,9 +279,9 @@ export const skillSearchOutput = z.object({
   items: z.array(
     z.object({
       name: z.string(),
-      description: z.string(),
       repo: z.string(),
-      path: z.string(),
+      /** The skill's name on skills.sh; `POST /skills/install` takes it with `repo`. */
+      skill: z.string(),
       installs: z.number().optional(),
     }),
   ),
@@ -296,6 +296,8 @@ export const installSkillBody = z.union([
     /** `owner/name`, each part `^[A-Za-z0-9_.-]{1,100}$` (skills.md §3). */
     repo: z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/),
     path: z.string().optional(),
+    /** Instead of `path`: the skill's name, as `GET /skills/search` returns it. */
+    skill: z.string().min(1).max(200).optional(),
     ref: z.string().optional(),
   }),
   z.strictObject({ scope: skillScopeSchema, url: z.url({ protocol: /^https$/ }) }),
