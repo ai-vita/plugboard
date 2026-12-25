@@ -136,6 +136,32 @@ describe("connections", () => {
     });
   });
 
+  test("the client form names the callback that the host gives", async () => {
+    connectors.onConnect = () => {
+      throw new PlugboardError("client_registration_required", "No OAuth client", {
+        issuer: "https://auth.example.com",
+      });
+    };
+    await renderDetail({ canManageOrg: true, callbackUrl: "https://app.example.com/cb" });
+    const [own] = rows("Connections") as [HTMLElement];
+    fireEvent.click(within(own).getByRole("button", { name: "Connect" }));
+    const form = await within(own).findByRole("form", { name: "OAuth client" });
+    expect(form.textContent).toContain("https://app.example.com/cb");
+  });
+
+  test("a disconnect that fails says why and asks no more", async () => {
+    await renderDetail({}, { personal: connectionView() });
+    api.on({
+      "connections.delete": () => {
+        throw new PlugboardError("forbidden", "Not allowed", { action: "x" });
+      },
+    });
+    press("Disconnect");
+    press("Confirm: Disconnect your connection");
+    expect((await screen.findByRole("alert")).textContent).toBe("Not allowed");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Disconnect" }));
+  });
+
   test("shows the OAuth client to an admin, who can remove it", async () => {
     await renderDetail(
       { canManageOrg: true },
@@ -175,6 +201,13 @@ describe("policy", () => {
     await screen.findByRole("list", { name: "Tools" });
     expect(shown("Policy of search")).toBe("Default (Allow)");
     expect(shown("Policy of create_page")).toBe("Default (Ask)");
+    // Arrow keys can save each step, so nothing between the default and Block may allow more.
+    expect(Array.from(select("Policy of search").options, (option) => option.value)).toEqual([
+      "",
+      "block",
+      "ask",
+      "allow",
+    ]);
 
     choose("Policy of search", "block");
     // At once, before the server has answered.
@@ -252,6 +285,54 @@ describe("policy", () => {
 });
 
 describe("the connector", () => {
+  test("a change that fails says why", async () => {
+    await renderDetail({ canManageOrg: true });
+    api.on({
+      "connectors.update": () => {
+        throw new PlugboardError("forbidden", "Not allowed", { action: "connector.manage" });
+      },
+    });
+    press("Turn off");
+    expect((await screen.findByRole("alert")).textContent).toBe("Not allowed");
+  });
+
+  test("another connector starts anew", async () => {
+    connectors.connectors = [connectorView(), connectorView({ id: "con_2", title: "Linear" })];
+    const at = (id: string) => (
+      <PlugboardProvider fetch={api.fetch}>
+        <PlugboardConnectorDetail connectorId={id} canManageOrg />
+      </PlugboardProvider>
+    );
+    const { rerender } = render(at("con_2"));
+    await screen.findByRole("heading", { name: "Linear" });
+    rerender(at("con_1"));
+    await screen.findByRole("heading", { name: "Notion" });
+    press("Delete");
+    rerender(at("con_2")); // from the cache, so nothing else would reset the question
+    screen.getByRole("heading", { name: "Linear" });
+    expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    press("Delete");
+    press("Confirm: Delete Linear and its connections");
+    await screen.findByText("The connector is deleted.");
+    rerender(at("con_1"));
+    await screen.findByRole("heading", { name: "Notion" });
+  });
+
+  test("a failed sign-in is shown also when the connector cannot be loaded", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/connectors/con_9?plugboard=error&code=context_mismatch&connector=con_9",
+    );
+    render(
+      <PlugboardProvider fetch={api.fetch}>
+        <PlugboardConnectorDetail connectorId="con_9" />
+      </PlugboardProvider>,
+    );
+    await screen.findByText(/connector not found/);
+    screen.getByText(/Your account or organization changed/);
+  });
+
   test("an admin turns it off and on, and deletes it", async () => {
     const onDeleted = vi.fn();
     await renderDetail({ canManageOrg: true, onDeleted });

@@ -49,10 +49,12 @@ const SCOPES: readonly { scope: ConnectionScope; label: string }[] = [
 ];
 const ALL_SCOPES = SCOPES.map(({ scope }) => scope);
 
+// The strictest first: where the arrow keys change a closed select, a change is saved at each step,
+// and going from the default to Ask or Block must not pass Allow.
 const TIERS: readonly { tier: Tier; label: string }[] = [
-  { tier: "allow", label: "Allow" },
-  { tier: "ask", label: "Ask" },
   { tier: "block", label: "Block" },
+  { tier: "ask", label: "Ask" },
+  { tier: "allow", label: "Allow" },
 ];
 const labelOf = (tier: Tier) => TIERS.find((t) => t.tier === tier)?.label ?? tier;
 
@@ -211,6 +213,7 @@ function Connections({
                           scope={scope}
                           canManageOrg={canManageOrg}
                           {...(callbackUrl !== undefined && { callbackUrl })}
+                          showSignInError={false}
                           size="sm"
                           variant={connection?.status === "active" ? "outline" : "default"}
                           disabled={isPending}
@@ -435,7 +438,12 @@ function Tools({ connector, canManageOrg }: { connector: ConnectorView; canManag
 
 // ---------------------------------------------------------------------------
 
-export function PlugboardConnectorDetail({
+export function PlugboardConnectorDetail(props: PlugboardConnectorDetailProps) {
+  // Another connector starts anew: no open question or unsaved change carries over to it.
+  return <ConnectorDetail key={props.connectorId} {...props} />;
+}
+
+function ConnectorDetail({
   connectorId,
   canManageOrg = false,
   scopes = ALL_SCOPES,
@@ -449,16 +457,28 @@ export function PlugboardConnectorDetail({
   const [deleted, setDeleted] = useState(false);
 
   if (deleted) return <p className="text-sm text-muted-foreground">The connector is deleted.</p>;
+  // The result is the provider's, so it can be another connector's.
+  const signInError = result?.status === "error" && result.connectorId === connectorId && (
+    <p role="alert" className="text-sm text-destructive">
+      Connecting failed: {describeConnectError(result.code)}
+    </p>
+  );
   if (!connector || error?.code === "not_found") {
-    return error ? (
-      <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
-        Could not load the connector: {describeError(error)}
-        <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
-          Try again
-        </Button>
+    return (
+      <div className={`grid gap-3 ${className ?? ""}`}>
+        {/* It can say why the connector is missing, such as another organization. */}
+        {signInError}
+        {error ? (
+          <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
+            Could not load the connector: {describeError(error)}
+            <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        )}
       </div>
-    ) : (
-      <p className="text-sm text-muted-foreground">Loading…</p>
     );
   }
 
@@ -510,12 +530,7 @@ export function PlugboardConnectorDetail({
           </div>
         )}
       </header>
-      {/* The result is the provider's, so it can be another connector's. */}
-      {result?.status === "error" && result.connectorId === connectorId && (
-        <p role="alert" className="text-sm text-destructive">
-          Connecting failed: {describeConnectError(result.code)}
-        </p>
-      )}
+      {signInError}
       {(changeError ?? error) && (
         <p role="alert" className="text-sm text-destructive">
           {describeError((changeError ?? error) as NonNullable<typeof error>)}
