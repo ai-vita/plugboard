@@ -6,7 +6,7 @@ Plugboard's components come through a [shadcn](https://ui.shadcn.com) registry: 
 npx shadcn add ai-vita/plugboard/plugboard-connector-catalog ai-vita/plugboard/plugboard-connector-detail
 ```
 
-This takes the newest version from GitHub. To pin one, add a tag or a commit: `…/plugboard-connector-catalog#<tag>`.
+This takes the newest version from GitHub. To get the components of a release, add its tag, best the one of the `plugboard` version that you have installed: `…/plugboard-connector-catalog#v0.1.0`. A commit works too.
 
 | Item | Components |
 |---|---|
@@ -141,4 +141,4 @@ Queries return `{ data, error, isLoading, isFetching, refetch }`, and `describeE
 
 ## Updates
 
-The components are your code once they are copied. To see what changed in a newer version, run the same command with `--diff`.
+The components are your code once they are copied. To see what changed in a newer version, run the same command with `--diff`, and with the new tag if you use one.
