@@ -248,30 +248,34 @@ test("an OAuth server: connect, disconnect, and connect again from the chat", as
   await expect(link).toHaveCount(0);
 });
 
-test("an OAuth server without open registration: an admin enters a client", async ({ page }) => {
-  mcp = await startMcpServer({
-    auth: "oauth",
-    authServer: {
-      cimd: false,
-      dcr: false,
-      preregistered: [{ clientId: "acme-app", clientSecret: "acme-secret" }],
-    },
-  });
-  await signUp(page);
-  await createOrg(page, "Acme");
-  await addConnector(page, "Tracker", mcp.mcpUrl);
+for (const [name, registration] of [
+  ["without registration", { dcr: false }],
+  ["that refuses registration", { refuseRegistration: 403 }],
+] as const)
+  test(`an OAuth server ${name}: an admin enters a client`, async ({ page }) => {
+    mcp = await startMcpServer({
+      auth: "oauth",
+      authServer: {
+        cimd: false,
+        ...registration,
+        preregistered: [{ clientId: "acme-app", clientSecret: "acme-secret" }],
+      },
+    });
+    await signUp(page);
+    await createOrg(page, "Acme");
+    await addConnector(page, "Tracker", mcp.mcpUrl);
 
-  const personal = connection(page, "Your connection");
-  await personal.getByRole("button", { name: "Connect", exact: true }).click();
-  const callback = new URL("/api/plugboard/oauth/callback", page.url()).href;
-  await expect(personal.getByRole("form", { name: "OAuth client" })).toContainText(callback);
-  await personal.getByLabel("Client ID", { exact: true }).fill("acme-app");
-  await personal.getByLabel("Client secret (optional)").fill("acme-secret");
-  await personal.getByRole("button", { name: "Save and connect" }).click();
-  await expect(personal).toContainText("Your connection: Connected");
-  await expect(page.getByText("OAuth client acme-app")).toBeVisible();
-  await expect(tool(page, "echo")).toBeVisible();
-});
+    const personal = connection(page, "Your connection");
+    await personal.getByRole("button", { name: "Connect", exact: true }).click();
+    const callback = new URL("/api/plugboard/oauth/callback", page.url()).href;
+    await expect(personal.getByRole("form", { name: "OAuth client" })).toContainText(callback);
+    await personal.getByLabel("Client ID", { exact: true }).fill("acme-app");
+    await personal.getByLabel("Client secret (optional)").fill("acme-secret");
+    await personal.getByRole("button", { name: "Save and connect" }).click();
+    await expect(personal).toContainText("Your connection: Connected");
+    await expect(page.getByText("OAuth client acme-app")).toBeVisible();
+    await expect(tool(page, "echo")).toBeVisible();
+  });
 
 test("a member uses their own account and cannot manage connectors", async ({ page, browser }) => {
   mcp = await startMcpServer({ auth: "oauth" });
