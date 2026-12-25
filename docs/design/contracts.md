@@ -199,7 +199,7 @@ interface Store {
     list(orgId: string, userId: string | null): Promise<Skill[]>;  // org skills + this user's personal skills
     get(orgId: string, id: string): Promise<Skill | null>;
     create(row: NewSkill): Promise<Skill>;                         // conflict on (orgId, ownerKey, name)
-    update(orgId: string, id: string, patch: SkillPatch): Promise<Skill>;
+    update(orgId: string, id: string, patch: SkillPatch, expectedRevision?: number): Promise<Skill>; // conflict without a field = revision mismatch; atomic in every implementation
     delete(orgId: string, id: string): Promise<void>;
   };
   skillFiles: {                                                    // backs the default SkillFiles (skills.md §4)
@@ -226,6 +226,7 @@ The patch parameters are the `*Patch` types of §1. Behaviour every implementati
 - List order is not part of the contract.
 - `create` with a taken unique key throws `conflict` with `field` `"slug"`, `"name"` or `"tokenHash"`; `update` to a taken slug or name likewise.
 - `update` of a row that is missing in the organization throws `not_found`. `connections.update` with a stale `expectedVersion` returns `null` and changes nothing; it never sets `credentialsVersion` itself: the caller sets `credentialsVersion: row.credentialsVersion + 1` in a compare-and-swap update when credentials change.
+- `skills.update` with a stale `expectedRevision` throws `conflict` without a `field`, which tells it from a taken name, and changes nothing. The store never sets `revision` itself; every `update` sets `updatedAt` ([skills.md](skills.md) §4 depends on both).
 - `delete` of a missing row, or one in another organization, does nothing.
 - `upsertPending` returns an existing row for (connectorId, owner) unchanged, and throws `not_found` unless the connector is in the row's organization.
 - `skills.delete` and `purge` delete rows only; skill files are deleted through `SkillFiles.delete(ref)` afterwards ([integration.md](integration.md) §7).
@@ -276,6 +277,7 @@ To keep parallel issues out of each other's files, the contracts issue creates e
 | `src/core/skill-files.ts` | `dbSkillFiles(store): SkillFiles`, written in full by the contracts issue | contracts issue |
 | `src/core/skill-package.ts` | `SKILL_LIMITS`, `parseSkillMd`, `skillPathProblem`, `assertSkillPath`, `pathClash`, `checkSkillFiles(files)` (skills.md §1, §6), `toSkillView`, `createSkillFromFiles(deps, ctx, { scope, files, source })` (validate, create the row, write through `SkillFiles`, undo on failure); the skill sources reuse them | skills storage issue (#19) |
 | `src/core/skill-access.ts` (created by the skill sources issue, not a stub) | `createSkillAccess(deps)`: `loadForRead(ctx, id)` and `loadForManage(ctx, id)`, which hide another member's personal skill and authorize; both skill modules use it | skill sources issue (#20) |
+| `src/core/skill-change.ts` (created by #56, not a stub) | `changeSkillFiles(deps, skill, { patch, files, source? })`: the only way to change the files of an existing skill, one change at a time ([skills.md](skills.md) §4); `assertNotBeingChanged(skill)`, which comes before checks that read the skill's files; `holdSkill(store, row)`, which `createSkillFromFiles` uses too | concurrent skill edits issue (#56) |
 | `src/core/skill-archive.ts`, `skill-github.ts`, `skill-replace.ts`, `skill-search.ts` (created by the skill sources issue, not stubs) | reading a skill out of a tarball or zip, GitHub input and requests, `replaceSkillFiles(deps, skill, files, source)` (skills.md §5), skills.sh search | skill sources issue (#20) |
 | `src/core/gateway-context.ts` | `resolveGatewayContext(req, deps): Promise<{ orgId, userId, tokenId } \| null>` (null: missing, unknown or expired token), `gatewayUnauthorized(): Response` (the 401 with `WWW-Authenticate: Bearer`) | access-token issue |
 | `src/core/gateway-tools.ts` (created by the gateway issue, not a stub) | `gatewayTools(deps, ctx)`: `tools/list` and `tools/call` for one token's user ([gateway.md](gateway.md) §3–§5); `modules/gateway.ts` serves them | gateway issue (#24) |

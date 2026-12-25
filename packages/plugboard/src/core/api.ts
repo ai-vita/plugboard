@@ -50,7 +50,11 @@ export interface Api {
     get(ctx: Context, input: Id): Promise<z.infer<typeof s.skillDetailOutput>>;
     /** null when the file does not exist. */
     readFile(ctx: Context, input: Id & { path: string }): Promise<Uint8Array | null>;
-    writeFile(ctx: Context, input: Id & { path: string; content: Uint8Array }): Promise<void>;
+    /** With `revision`, `conflict` when the skill no longer has it. */
+    writeFile(
+      ctx: Context,
+      input: Id & { path: string; content: Uint8Array } & z.infer<typeof s.writeSkillFileQuery>,
+    ): Promise<void>;
     deleteFile(ctx: Context, input: Id & { path: string }): Promise<void>;
     update(ctx: Context, input: Id & z.infer<typeof s.updateSkillBody>): Promise<SkillView>;
     delete(ctx: Context, input: Id): Promise<void>;

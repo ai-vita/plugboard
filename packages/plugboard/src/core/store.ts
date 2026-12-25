@@ -3,6 +3,7 @@
 // the keys their types allow; a store ignores any other key, even in a cast object. List order
 // is not part of the contract.
 
+import { PlugboardError } from "./errors.ts";
 import type {
   AccessToken,
   Connection,
@@ -64,8 +65,13 @@ export interface Store {
     get(orgId: string, id: string): Promise<Skill | null>;
     /** `conflict { field: "name" }` when (orgId, owner, name) is taken. */
     create(row: NewSkill): Promise<Skill>;
-    /** `not_found` when missing in the org; `conflict { field: "name" }` on a taken name. */
-    update(orgId: string, id: string, patch: SkillPatch): Promise<Skill>;
+    /**
+     * `not_found` when missing in the org; `conflict { field: "name" }` on a taken name. With
+     * `expectedRevision`, only when the stored revision equals it, atomically in every
+     * implementation: otherwise nothing changes and it throws `conflict` without a `field`,
+     * whatever else is wrong with the patch.
+     */
+    update(orgId: string, id: string, patch: SkillPatch, expectedRevision?: number): Promise<Skill>;
     /** Deletes the row only; files go through `SkillFiles.delete` (skills.md §4). */
     delete(orgId: string, id: string): Promise<void>;
   };
@@ -109,4 +115,9 @@ export function ownerKey(ownerUserId: string | null): string {
 
 export function skillRef(skill: Skill): SkillRef {
   return { id: skill.id, orgId: skill.orgId, ownerUserId: skill.ownerUserId, name: skill.name };
+}
+
+/** What `skills.update` throws when `expectedRevision` is not the stored one. */
+export function staleSkill(): PlugboardError<"conflict"> {
+  return new PlugboardError("conflict", "The skill changed meanwhile; try again");
 }

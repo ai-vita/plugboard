@@ -319,6 +319,14 @@ export const skillDetailOutput = z.intersection(
   skillViewSchema,
   z.object({ files: z.array(z.object({ path: z.string(), size: z.number().int() })) }),
 );
+/** `?revision=5` becomes `revision: 5`: write only when the skill still has that revision. */
+export const writeSkillFileQuery = z.object({
+  revision: z
+    .string()
+    .regex(/^\d{1,10}$/, { message: "must be a revision number" })
+    .transform(Number)
+    .optional(),
+});
 export const updateSkillBody = z.strictObject({ enabled: z.boolean() });
 export const skillUpdateCheckOutput = z.object({
   current: z.string(),

@@ -6,6 +6,7 @@ import { PlugboardError } from "../errors.ts";
 import type { Module, ModuleDeps } from "../module.ts";
 import { createSkillAccess } from "../skill-access.ts";
 import { findSkillDir, invalidInput, readTarballDir, readZip } from "../skill-archive.ts";
+import { assertNotBeingChanged } from "../skill-change.ts";
 import {
   type GitHubSkillTarget,
   type GitHubTarget,
@@ -79,15 +80,13 @@ export const skillSourcesModule: Module = {
 
         async applyUpdate(ctx, input) {
           const skill = await loadForManage(ctx, input.id);
+          // First: an edit that is still being made has already set the source to `authored`.
+          assertNotBeingChanged(skill);
           const source = githubSource(skill);
           const commit = await resolveCommit(deps, source);
           if (commit === source.commit) return toSkillView(skill);
           const files = await downloadSkill(deps, source, commit, source.path);
-          // The download can take a minute; an edit made meanwhile must not be overwritten.
-          const current = await deps.store.skills.get(skill.orgId, skill.id);
-          if (current?.revision !== skill.revision) {
-            throw new PlugboardError("conflict", "The skill changed during the update");
-          }
+          // The download can take a minute; the skill must still be as it was loaded.
           return toSkillView(await replaceSkillFiles(deps, skill, files, { ...source, commit }));
         },
       },

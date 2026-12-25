@@ -6,6 +6,7 @@
 import { PlugboardError } from "../errors.ts";
 import type { Module } from "../module.ts";
 import { createSkillAccess } from "../skill-access.ts";
+import { assertNotBeingChanged, changeSkillFiles } from "../skill-change.ts";
 import {
   assertSkillPath,
   createSkillFromFiles,
@@ -17,15 +18,15 @@ import {
   skillScope,
   toSkillView,
 } from "../skill-package.ts";
+import { staleSkill } from "../store.ts";
 import type { Skill, SkillPatch } from "../types.ts";
 
 /**
- * What every content change sets: the next revision and the new size, and a GitHub skill whose
- * files are edited becomes an authored one (skills.md §5).
+ * What every edit of a file sets: the new size, and a GitHub skill becomes an authored one
+ * (skills.md §5).
  */
-function contentPatch(skill: Skill, sizeBytes: number): SkillPatch {
+function editPatch(skill: Skill, sizeBytes: number): SkillPatch {
   return {
-    revision: skill.revision + 1,
     sizeBytes,
     ...(skill.source.type === "github" ? { source: { type: "authored" as const } } : {}),
   };
@@ -46,32 +47,6 @@ export const skillsModule: Module = {
   api: (deps) => {
     const { store, authorize, config } = deps;
     const { loadForRead, loadForManage } = createSkillAccess(deps);
-
-    /**
-     * Updates the row first, so a renamed `SKILL.md` that hits `conflict` changes nothing, then
-     * changes the file. If that fails, the row's name, description, size and source go back; the
-     * revision stays incremented, which only makes readers reload.
-     */
-    async function changeContent(
-      skill: Skill,
-      patch: SkillPatch,
-      change: (updated: Skill) => Promise<void>,
-    ): Promise<void> {
-      const updated = await store.skills.update(skill.orgId, skill.id, patch);
-      try {
-        await change(updated);
-      } catch (error) {
-        await store.skills
-          .update(skill.orgId, skill.id, {
-            name: skill.name,
-            description: skill.description,
-            sizeBytes: skill.sizeBytes,
-            source: skill.source,
-          })
-          .catch(() => {});
-        throw error;
-      }
-    }
 
     return {
       skills: {
@@ -111,12 +86,15 @@ export const skillsModule: Module = {
 
         async writeFile(ctx, input) {
           const skill = await loadForManage(ctx, input.id);
+          assertNotBeingChanged(skill);
           assertSkillPath(input.path);
           if (input.content.byteLength > SKILL_LIMITS.fileBytes) {
             throw new PlugboardError("too_large", `${input.path} is larger than 1 MB`, {
               limit: SKILL_LIMITS.fileBytes,
             });
           }
+
+          if (input.revision !== undefined && input.revision !== skill.revision) throw staleSkill();
 
           const others = (await config.skillFiles.list(skillRef(skill))).filter(
             (f) => f.path !== input.path,
@@ -146,29 +124,32 @@ export const skillsModule: Module = {
             );
           }
 
-          const patch = contentPatch(skill, sizeBytes);
+          const patch = editPatch(skill, sizeBytes);
           if (input.path === SKILL_MD) {
             // Rewriting SKILL.md re-validates it and renames the skill (http-api.md §1).
             const frontmatter = parseSkillMd(input.content, ["content"]);
             patch.name = frontmatter.name;
             patch.description = frontmatter.description;
           }
-          await changeContent(skill, patch, (updated) =>
-            config.skillFiles.write(skillRef(updated), input.path, input.content),
-          );
+          await changeSkillFiles(deps, skill, {
+            patch,
+            files: new Map([[input.path, input.content]]),
+          });
         },
 
         async deleteFile(ctx, input) {
           const skill = await loadForManage(ctx, input.id);
+          assertNotBeingChanged(skill);
           assertSkillPath(input.path);
           if (input.path === SKILL_MD) throw invalidPath(`${SKILL_MD} cannot be deleted`);
           const files = await config.skillFiles.list(skillRef(skill));
           const file = files.find((f) => f.path === input.path);
           if (!file) throw new PlugboardError("not_found", "File not found");
           const sizeBytes = files.reduce((sum, f) => sum + f.size, 0) - file.size;
-          await changeContent(skill, contentPatch(skill, sizeBytes), (updated) =>
-            config.skillFiles.delete(skillRef(updated), input.path),
-          );
+          await changeSkillFiles(deps, skill, {
+            patch: editPatch(skill, sizeBytes),
+            files: new Map([[input.path, null]]),
+          });
         },
 
         async update(ctx, input) {

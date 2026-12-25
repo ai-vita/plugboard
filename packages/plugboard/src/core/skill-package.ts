@@ -4,8 +4,9 @@
 
 import { isMap, isScalar, parseDocument, type YAMLMap } from "yaml";
 import { z } from "zod";
-import { PlugboardError } from "./errors.ts";
+import { isPlugboardError, PlugboardError } from "./errors.ts";
 import type { ModuleDeps } from "./module.ts";
+import { holdSkill, NEW_SKILL_REVISION } from "./skill-change.ts";
 import { skillRef } from "./store.ts";
 import type { Context, Skill, SkillSource } from "./types.ts";
 import type { SkillView } from "./views.ts";
@@ -337,8 +338,9 @@ export function toSkillView(skill: Skill): SkillView {
 /**
  * Creates a skill from a file set (skills.md §3: validate first, write after). Authorizes the
  * scope's manage action, checks every file, creates the `pb_skill` row (a taken name in the scope
- * is `conflict`), then writes the files through `config.skillFiles`. If a write fails, the files
- * and the row are removed again, so a failed install leaves nothing behind.
+ * is `conflict`), then writes the files through `config.skillFiles`; nobody can change the skill
+ * until they are all there. If a write fails, the files and the row are removed again, so a failed
+ * install leaves nothing behind.
  */
 export async function createSkillFromFiles(
   deps: Pick<ModuleDeps, "store" | "config" | "authorize">,
@@ -359,22 +361,32 @@ export async function createSkillFromFiles(
     name: frontmatter.name,
     description: frontmatter.description,
     source: input.source,
-    revision: 1,
+    revision: NEW_SKILL_REVISION,
     sizeBytes,
     enabled: true,
     createdBy: ctx.userId,
   });
 
   const ref = skillRef(skill);
+  const hold = holdSkill(deps.store, skill);
   try {
     for (const file of input.files) {
+      await hold.renewIfDue();
       await deps.config.skillFiles.write(ref, file.path, file.content);
     }
+    return await hold.settle();
   } catch (error) {
-    // Row first, as in a delete, so a leftover row never points at missing files.
-    await deps.store.skills.delete(skill.orgId, skill.id).catch(() => {});
-    await deps.config.skillFiles.delete(ref).catch(() => {});
+    const { store, config } = deps;
+    try {
+      // Fails when the skill is no longer this call's to remove: another change took it over, or
+      // it is settled after all and only the answer was lost.
+      await hold.renew();
+      // Row first, as in a delete, so a leftover row never points at missing files.
+      await store.skills.delete(skill.orgId, skill.id).catch(() => {});
+      await config.skillFiles.delete(ref).catch(() => {});
+    } catch (lost) {
+      if (isPlugboardError(lost, "not_found")) await config.skillFiles.delete(ref).catch(() => {});
+    }
     throw error;
   }
-  return skill;
 }

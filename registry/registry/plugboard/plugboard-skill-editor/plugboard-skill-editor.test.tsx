@@ -295,7 +295,13 @@ describe("PlugboardSkillEditor", () => {
 
   test("a new file opens before the list of files has it", async () => {
     await renderEditor();
-    api.on({ "skills.get": () => new Promise(() => {}) });
+    const { "skills.writeFile": write } = skills.handlers;
+    api.on({
+      "skills.writeFile": (input) => {
+        api.on({ "skills.get": () => new Promise(() => {}) }); // the reload never comes
+        return write?.(input);
+      },
+    });
     type(screen.getByLabelText("New file"), "new.md");
     fireEvent.click(button("Add"));
     expect((await textOf("new.md")).value).toBe("");

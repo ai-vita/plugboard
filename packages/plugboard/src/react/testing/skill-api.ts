@@ -1,6 +1,6 @@
 // Handlers for the `/skills` routes of the mock API that keep skills and their files the way the
-// skills and skill-sources modules do: a content change adds a revision and makes a GitHub skill
-// authored, and another id is not found.
+// skills and skill-sources modules do: a content change adds two to the revision, which a write
+// may ask for, and makes a GitHub skill authored, and another id is not found.
 
 import { PlugboardError } from "../../core/errors.ts";
 import type { ApiName } from "../../core/routes.ts";
@@ -63,7 +63,7 @@ export function createSkillApi(initial: SkillView[] = [skillView()]): SkillApi {
     return skill;
   };
   const edited = (id: string) =>
-    replace(id, { revision: find(id).revision + 1, source: { type: "authored" } });
+    replace(id, { revision: find(id).revision + 2, source: { type: "authored" } });
   const nextId = () => `skl_${state.skills.length + 1}`;
 
   const state: SkillApi = {
@@ -121,8 +121,12 @@ export function createSkillApi(initial: SkillView[] = [skillView()]): SkillApi {
         if (content === undefined) throw new PlugboardError("not_found", "File not found");
         return bytes(content);
       },
-      "skills.writeFile": ({ params, body }) => {
-        const { id } = edited(find(params.id).id);
+      "skills.writeFile": ({ params, query, body }) => {
+        const { id, revision } = find(params.id);
+        if (query.revision !== undefined && query.revision !== revision) {
+          throw new PlugboardError("conflict", "The skill changed meanwhile; try again");
+        }
+        edited(id);
         state.files[id] = { ...state.files[id], [params.path as string]: body as Uint8Array };
         return undefined;
       },
@@ -153,7 +157,7 @@ export function createSkillApi(initial: SkillView[] = [skillView()]): SkillApi {
         if (skill.source.type !== "github") throw new Error("not a GitHub skill");
         state.files[skill.id] = { "SKILL.md": "# updated\n" };
         return replace(skill.id, {
-          revision: skill.revision + 1,
+          revision: skill.revision + 2,
           source: { ...skill.source, commit: state.latest },
         });
       },

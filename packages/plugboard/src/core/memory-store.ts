@@ -8,7 +8,7 @@
 
 import { PlugboardError } from "./errors.ts";
 import { newId } from "./ids.ts";
-import { ownerKey, type Store, skillRef } from "./store.ts";
+import { ownerKey, type Store, skillRef, staleSkill } from "./store.ts";
 import type {
   AccessToken,
   Connection,
@@ -254,9 +254,12 @@ export function createMemoryStore(): Store {
         state.skills.set(created.id, created);
         return copy(created);
       },
-      async update(orgId, id, patch) {
+      async update(orgId, id, patch, expectedRevision) {
         const row = inOrg(state.skills, orgId, id);
         if (!row) throw notFound("skill");
+        if (expectedRevision !== undefined && row.revision !== expectedRevision) {
+          throw staleSkill();
+        }
         const changes = pick(patch, SKILL_PATCH);
         if (
           changes.name !== undefined &&

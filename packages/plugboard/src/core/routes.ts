@@ -93,7 +93,7 @@ export const routeTable = [
   { method: "POST", path: "/skills/upload", auth: "context", action: "skill.*.manage", api: "skills.upload", module: "skill-sources", body: { type: "multipart", schema: s.uploadSkillInput }, response: json(s.skillViewSchema) },
   { method: "GET", path: "/skills/:id", auth: "context", action: "skill.read", api: "skills.get", module: "skills", params: s.idParams, response: json(s.skillDetailOutput) },
   { method: "GET", path: "/skills/:id/files/*path", auth: "context", action: "skill.read", api: "skills.readFile", module: "skills", params: s.fileParams, response: { type: "bytes" } },
-  { method: "PUT", path: "/skills/:id/files/*path", auth: "context", action: "skill.*.manage", api: "skills.writeFile", module: "skills", params: s.fileParams, body: { type: "bytes" }, response: empty },
+  { method: "PUT", path: "/skills/:id/files/*path", auth: "context", action: "skill.*.manage", api: "skills.writeFile", module: "skills", params: s.fileParams, query: s.writeSkillFileQuery, body: { type: "bytes" }, response: empty },
   { method: "DELETE", path: "/skills/:id/files/*path", auth: "context", action: "skill.*.manage", api: "skills.deleteFile", module: "skills", params: s.fileParams, response: empty },
   { method: "PATCH", path: "/skills/:id", auth: "context", action: "skill.*.manage", api: "skills.update", module: "skills", params: s.idParams, body: json(s.updateSkillBody), response: json(s.skillViewSchema) },
   { method: "DELETE", path: "/skills/:id", auth: "context", action: "skill.*.manage", api: "skills.delete", module: "skills", params: s.idParams, response: empty },

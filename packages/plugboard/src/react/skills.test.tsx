@@ -159,7 +159,7 @@ describe("useSkillMutations", () => {
     const body = api.callsOf("skills.writeFile")[0]?.body as Uint8Array;
     expect(new TextDecoder().decode(body)).toBe("# 新\n");
     await waitFor(() => expect(result.current.skill.data?.source.type).toBe("authored"));
-    await waitFor(() => expect(result.current.list.data?.[0]?.revision).toBe(2));
+    await waitFor(() => expect(result.current.list.data?.[0]?.revision).toBe(3));
   });
 
   test("writeFile with a base writes only over the version it was made from", async () => {
@@ -183,6 +183,89 @@ describe("useSkillMutations", () => {
       "new.md",
       "SKILL.md",
     ]);
+  });
+
+  /** Runs `change` after the hook has read the file, just before it writes, `times` times. */
+  function changeBeforeWrite(change: () => void, times = 1) {
+    const { "skills.writeFile": write } = skills.handlers;
+    api.on({
+      "skills.writeFile": (input) => {
+        if (times-- > 0) change();
+        return write?.(input);
+      },
+    });
+  }
+  const someoneElseChanges = (files: Record<string, string>) => () => {
+    skills.files.skl_1 = { ...skills.files.skl_1, ...files };
+    skills.skills = skills.skills.map((s) => ({ ...s, revision: s.revision + 2 }));
+  };
+
+  test("a change by someone else just before the write is not overwritten", async () => {
+    const { result } = await loaded();
+    changeBeforeWrite(someoneElseChanges({ "SKILL.md": "theirs" }));
+    await act(async () => {
+      await expect(
+        result.current.mutations.writeFile("skl_1", "SKILL.md", "mine", { base: "# pdf-tools\n" }),
+      ).rejects.toMatchObject({ code: "conflict", status: 0 });
+    });
+    expect(result.current.file.data?.text).toBe("theirs");
+    expect(skills.files.skl_1?.["SKILL.md"]).toBe("theirs");
+    // One load, one read before each of the two tries, and no third try.
+    expect(count("skills.readFile")).toBe(3);
+  });
+
+  test("a change of another file does not stop the write", async () => {
+    const { result } = await loaded();
+    changeBeforeWrite(someoneElseChanges({ "other.md": "theirs" }), 2);
+    await act(() =>
+      result.current.mutations.writeFile("skl_1", "SKILL.md", "mine", { base: "# pdf-tools\n" }),
+    );
+    expect(result.current.file.data?.text).toBe("mine");
+    expect(skills.files.skl_1).toMatchObject({ "other.md": "theirs" });
+    expect(count("skills.writeFile")).toBe(3);
+  });
+
+  test("a delete, or a write without a base, waits for another change to finish", async () => {
+    const { result } = await loaded();
+    const { "skills.writeFile": write, "skills.deleteFile": remove } = skills.handlers;
+    let busy = 2;
+    const whenDone =
+      (handler: typeof write) => (input: Parameters<NonNullable<typeof write>>[0]) => {
+        if (busy-- > 0) throw new PlugboardError("conflict", "The skill is being changed");
+        return handler?.(input);
+      };
+    api.on({ "skills.writeFile": whenDone(write), "skills.deleteFile": whenDone(remove) });
+    await act(() => result.current.mutations.deleteFile("skl_1", "references/style.md"));
+    busy = 1;
+    await act(() => result.current.mutations.writeFile("skl_1", "SKILL.md", "mine"));
+    expect(skills.files.skl_1).toEqual({
+      "SKILL.md": new TextEncoder().encode("mine"),
+    });
+    expect([count("skills.deleteFile"), count("skills.writeFile")]).toEqual([3, 2]);
+  });
+
+  test("the write gives up while the skill keeps changing, and a taken name at once", async () => {
+    const { result } = await loaded();
+    const write = () =>
+      act(async () => {
+        await expect(
+          result.current.mutations.writeFile("skl_1", "SKILL.md", "x", { base: "# pdf-tools\n" }),
+        ).rejects.toMatchObject({ code: "conflict", status: 409 });
+      });
+    api.on({
+      "skills.writeFile": () => {
+        throw new PlugboardError("conflict", "The name is taken", { field: "name" });
+      },
+    });
+    await write();
+    expect(count("skills.writeFile")).toBe(1);
+    api.on({
+      "skills.writeFile": () => {
+        throw new PlugboardError("conflict", "The skill is being changed");
+      },
+    });
+    await write();
+    expect(count("skills.writeFile")).toBe(6);
   });
 
   test("an empty file can be written", async () => {
