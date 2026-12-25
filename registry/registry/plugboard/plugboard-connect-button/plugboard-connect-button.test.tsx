@@ -160,7 +160,8 @@ describe("PlugboardConnectButton", () => {
     press("Connect");
     await screen.findByRole("form", { name: "API key" });
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(document.activeElement).toBe(input("api_key"));
+    // The focus moves in an effect, after the form is there.
+    await waitFor(() => expect(document.activeElement).toBe(input("api_key")));
     expect(input("api_key").type).toBe("password");
 
     fill("api_key", "bad");
@@ -173,8 +174,10 @@ describe("PlugboardConnectButton", () => {
     fill("api_key", "good");
     press("Save and connect");
     await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("form")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Connect" })),
+    );
     expect(api.callsOf("connections.connect").at(-1)?.body).toMatchObject({
       headerValues: { api_key: "good" },
     });
