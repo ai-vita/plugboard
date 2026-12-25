@@ -220,6 +220,7 @@ describe("useConnectorMutations", () => {
         connector: useConnector("con_1"),
         tools: useConnectorTools("con_1"),
         mutations: useConnectorMutations(),
+        otherMutations: useConnectorMutations(),
       }),
       { wrapper },
     );
@@ -270,10 +271,12 @@ describe("useConnectorMutations", () => {
       },
     });
     const m = result.current.mutations;
+    // Also from another component under the same provider.
+    const other = result.current.otherMutations;
     await act(async () => {
       await Promise.all([
         m.updatePolicy("con_1", (p) => ({ ...p, tools: { ...p.tools, search: "ask" } })),
-        m.updatePolicy("con_1", (p) => ({ ...p, default: "allow" })),
+        other.updatePolicy("con_1", (p) => ({ ...p, default: "allow" })),
       ]);
     });
     expect(api.callsOf("connectors.setPolicy").map((c) => c.body)).toEqual([
@@ -281,6 +284,20 @@ describe("useConnectorMutations", () => {
       { tools: { other: "block", search: "ask" }, default: "allow" },
     ]);
     expect(result.current.connector.data?.policy).toEqual(policy);
+  });
+
+  test("updatePolicy shows the new policy without waiting for a reload", async () => {
+    const { result } = await loaded();
+    api.on({ "connectors.setPolicy": ({ body }) => body });
+    let reads = 0;
+    api.on({
+      // The first is updatePolicy's own; the reload after it never answers.
+      "connectors.get": () => (reads++ === 0 ? connectorView() : new Promise(() => {})),
+    });
+    await act(async () => {
+      await result.current.mutations.updatePolicy("con_1", () => ({ default: "block" }));
+    });
+    expect(result.current.connector.data?.policy).toEqual({ default: "block" });
   });
 
   test("a policy change that fails does not hold up the next one", async () => {

@@ -1,6 +1,6 @@
 // Connector hooks of client.md §1, over the routes of http-api.md §1.
 
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { z } from "zod";
 import type * as s from "../core/schemas.ts";
 import type { CatalogEntry, ConnectionScope, Policy } from "../core/types.ts";
@@ -30,6 +30,12 @@ function invalidateConnector(cache: QueryCache, id: string | null): void {
   cache.invalidate(keyPath("/connectors"));
   if (id !== null) cache.invalidate(keyPrefix(connectorPath(id)));
 }
+
+/**
+ * For each provider's cache, the last policy change of a connector, settled or not, which the next
+ * one waits for. Kept with the cache, so that every component under the provider shares it.
+ */
+const policyChanges = new WeakMap<QueryCache, Map<string, Promise<unknown>>>();
 
 /** `GET /catalog`: curated and host entries, optionally filtered by `q`. */
 export function useCatalog(q?: string): QueryResult<CatalogEntry[]> {
@@ -94,8 +100,8 @@ export interface ConnectorMutations extends MutationState {
   /**
    * Changes a part of the policy: reads the connector again, and replaces its policy with what
    * `change` makes of it. The route only replaces whole policies, so an edit of the policy that a
-   * page loaded earlier would undo what others changed since. Calls for one connector run one
-   * after another; only a change by someone else between this read and this write can be lost.
+   * page loaded earlier would undo what others changed since. Calls for one connector under
+   * one provider run one after another; only a change by someone else between this read and this write can be lost.
    */
   updatePolicy(id: string, change: (policy: Policy) => Policy): Promise<Policy>;
   /** Renames the shared or the caller's connection. */
@@ -119,9 +125,6 @@ export function useConnectorMutations(): ConnectorMutations {
     [cache, run],
   );
 
-  // The last policy change of each connector, settled or not, which the next one waits for.
-  const policyChanges = useRef(new Map<string, Promise<unknown>>());
-
   const calls = useMemo<Omit<ConnectorMutations, keyof MutationState>>(
     () => ({
       create: (input) =>
@@ -143,7 +146,9 @@ export function useConnectorMutations(): ConnectorMutations {
         ),
       updatePolicy: (id, change) =>
         call(id, () => {
-          const next = (policyChanges.current.get(id) ?? Promise.resolve()).then(async () => {
+          const changes = policyChanges.get(cache) ?? new Map<string, Promise<unknown>>();
+          policyChanges.set(cache, changes);
+          const next = (changes.get(id) ?? Promise.resolve()).then(async () => {
             const connector = await client.request<ConnectorView>("GET", connectorPath(id));
             const policy = await client.request<Policy>(
               "PUT",
@@ -153,7 +158,7 @@ export function useConnectorMutations(): ConnectorMutations {
             cache.set(connectorPath(id), { ...connector, policy });
             return policy;
           });
-          policyChanges.current.set(
+          changes.set(
             id,
             next.catch(() => {}),
           );
