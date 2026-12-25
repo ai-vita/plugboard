@@ -159,7 +159,9 @@ describe("connections", () => {
     press("Disconnect");
     press("Confirm: Disconnect your connection");
     expect((await screen.findByRole("alert")).textContent).toBe("Not allowed");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Disconnect" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Disconnect" })),
+    );
   });
 
   test("shows the OAuth client to an admin, who can remove it", async () => {
