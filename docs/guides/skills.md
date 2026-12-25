@@ -42,6 +42,6 @@ File contents are in your database by default. To keep them in your own storage,
 ## Known limits
 
 - One change of a skill's files at a time. A second one that arrives during it is refused with `conflict`, and the hooks try again for a moment. If the server stops in the middle of a change, that skill's files cannot be changed for up to two minutes; it still works in runs.
-- The search and the installation from the real GitHub are checked by hand and not in CI ([manual verification](../manual-verification.md)).
+- CI tests the search and the installation against test servers. The real skills.sh and GitHub are not checked by hand yet ([manual verification](../manual-verification.md)).
 
 More: [design/skills.md](../design/skills.md).

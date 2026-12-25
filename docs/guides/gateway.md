@@ -53,6 +53,6 @@ For a connector where that is not enough, an admin can hide its Ask tools from t
 
 - Two tools of one connector whose names differ only in a replaced character, such as `a.b` and `a_b`, can be mixed up: when members' accounts see different tools, a call can reach the other one until the client lists the tools again. It still uses the caller's own account and the policy of the tool that is called.
 - An upstream call ends after 60 seconds.
-- CI tests the gateway with the MCP SDK's own client. Claude Code and Cursor, with a real model, are checked by hand ([manual verification](../manual-verification.md)); those checks are not done yet.
+- CI tests the gateway with the MCP SDK's own client. Real clients are checked by hand ([manual verification](../manual-verification.md)): Claude Code connects and calls the tools of a real Notion account (2026-12-25). Whether it asks before it calls an Ask tool, and Cursor, are not checked yet.
 
 More: [design/gateway.md](../design/gateway.md).
