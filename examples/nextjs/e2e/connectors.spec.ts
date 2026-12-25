@@ -112,7 +112,7 @@ test("browse the catalog, and install a server from the registry", async ({ page
   await expect(catalog.getByRole("button", { name: "Install Notion" })).toBeVisible();
   await expect(catalog.getByRole("button", { name: "Install Linear" })).toBeVisible();
 
-  const search = page.getByLabel("Search the catalog and the MCP registry");
+  const search = page.getByLabel("Search for a server");
   await search.fill("linear");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(catalog.getByRole("button", { name: "Install Notion" })).toHaveCount(0);

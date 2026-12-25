@@ -115,7 +115,7 @@ describe("PlugboardConnectorCatalog", () => {
     );
   }
   function search(q: string) {
-    fill("Search the catalog and the MCP registry", q);
+    fill("Search for a server", q);
     press("Search");
   }
 
@@ -142,7 +142,7 @@ describe("PlugboardConnectorCatalog", () => {
     ];
     renderCatalog();
     await screen.findByText("Notion");
-    fill("Search the catalog and the MCP registry", " weather ");
+    fill("Search for a server", " weather ");
     expect(api.callsOf("registry.search")).toEqual([]);
     press("Search");
 
@@ -172,6 +172,10 @@ describe("PlugboardConnectorCatalog", () => {
       ]),
     );
     expect(screen.queryByRole("button", { name: "More results" })).toBeNull();
+    // Every result here has the installed server's URL.
+    await within(results).findByRole("button", {
+      name: "Install Second from io.example/second again",
+    });
     expect(api.callsOf("registry.search").map((c) => c.query)).toEqual([
       { q: "weather" },
       { q: "weather", cursor: "1" },
@@ -185,7 +189,7 @@ describe("PlugboardConnectorCatalog", () => {
     search("nothing");
     await screen.findByText("Nothing in the catalog matches.");
     await screen.findByText(/No servers found/);
-    fill("Search the catalog and the MCP registry", "");
+    fill("Search for a server", "");
     await screen.findByText("Notion");
     expect(screen.queryByText("From the MCP registry")).toBeNull();
   });
@@ -243,6 +247,11 @@ describe("PlugboardConnectorCatalog", () => {
     press("Add");
     expect((await screen.findByRole("alert")).textContent).toContain("needs a name in braces");
     expect(bodies()).toEqual([]);
+    // The complaint goes with the field that it is about.
+    const usesKey = screen.getByLabelText("The server needs an API key in a header");
+    fireEvent.click(usesKey);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(usesKey);
     fill("Format of its value", "{key}");
     press("Add");
     await waitFor(() =>

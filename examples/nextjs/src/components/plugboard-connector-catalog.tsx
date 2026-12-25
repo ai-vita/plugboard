@@ -440,7 +440,14 @@ function CustomForm({ onInstalled }: { onInstalled: OnInstalled }) {
         </div>
       </div>
       <Label className="font-normal">
-        <input type="checkbox" checked={usesKey} onChange={(e) => setUsesKey(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={usesKey}
+          onChange={(e) => {
+            setUsesKey(e.target.checked);
+            setInvalid(false);
+          }}
+        />
         The server needs an API key in a header
       </Label>
       {usesKey && (
@@ -512,8 +519,8 @@ export function PlugboardConnectorCatalog({
       <CardHeader>
         <CardTitle>Add a connector</CardTitle>
         <CardDescription>
-          A remote MCP server, from the catalog, the MCP registry or its URL. After you add it,
-          connect it with an account.
+          A remote MCP server, from the catalog, a search or its URL. After you add it, connect it
+          with an account.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
@@ -526,7 +533,7 @@ export function PlugboardConnectorCatalog({
             className="flex flex-wrap items-end gap-3"
           >
             <div className="grid min-w-64 flex-1 gap-2">
-              <Label htmlFor={`${id}-search`}>Search the catalog and the MCP registry</Label>
+              <Label htmlFor={`${id}-search`}>Search for a server</Label>
               <Input
                 id={`${id}-search`}
                 type="search"
