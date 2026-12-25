@@ -16,10 +16,10 @@ Checks that need real accounts, a real model key or a human client, so CI cannot
 For Notion, then for Linear:
 
 1. Open **Connectors** and press **Install** next to the vendor.
-2. Next to **Your connection**, press **Connect**, sign in at the vendor and allow access. Expected: the browser comes back to the connector's page, which says **Connected** and lists the tools, each with Allow or Ask.
+2. Next to **Your connection**, press **Connect**, sign in at the vendor and allow access. Expected: the browser comes back to the connector's page, which says **Connected** and lists the tools, each with **Default (Allow)** or **Default (Ask)**.
 3. Open **Chat** and ask for something that only reads, such as "Find my Notion page about the roadmap" or "List my open Linear issues". Expected: "Called notion_…" or "Called linear_…", and an answer with your data.
 4. Ask for a change to something that you can throw away, such as "Create a Linear issue called Plugboard test". Expected: **Approve** and **Deny** with the arguments, and no change at the vendor yet. Press **Deny**: nothing changes. Ask again and press **Approve**: the change is there.
-5. On the connector's page, press **Disconnect**, and ask the question of step 3 again. Expected: the chat shows a link to connect the vendor, and connecting there makes the question work again.
+5. On the connector's page, press **Disconnect** next to **Your connection** and confirm, and ask the question of step 3 again. Expected: the chat shows a link to connect the vendor, and connecting there makes the question work again.
 
 If connecting works but the chat has no working tools of the vendor, look for `[plugboard] could not list the tools` in the server log. A server that answers the newer protocol's probe with 403 or a 5xx status connects on the connector's page and fails in the chat ([design/runtime.md](design/runtime.md) §2); record which server it was.
 
@@ -49,7 +49,7 @@ CI calls the gateway with the MCP SDK's client. These steps check the two real c
 3. **Claude Code:** run the command in an empty folder, start `claude` there and enter `/mcp`. Expected: `plugboard` is connected and has the vendor's tools, such as `linear_list_issues`.
 4. Ask for something that only reads, such as "List my open Linear issues". Expected: Claude Code calls the `plugboard` tool, which it may ask you to allow, and the answer has your data.
 5. Ask for a change to something that you can throw away, such as "Create a Linear issue called Plugboard gateway test". Expected: Claude Code asks before it calls the tool; choose only answers for this one call. Refuse: nothing changes at the vendor. Ask again and allow it: the change is there.
-6. On the connector's page, press **Disconnect** next to **Your connection**, and ask the question of step 4 in a new session, so that the model cannot answer from the old one. Expected: the answer says to connect your account, with a link to the connector's page. Connect again there.
+6. On the connector's page, press **Disconnect** next to **Your connection** and confirm, and ask the question of step 4 in a new session, so that the model cannot answer from the old one. Expected: the answer says to connect your account, with a link to the connector's page. Connect again there.
 7. **Cursor** (called Grok Build since November 2026): create a second token, and add its configuration to `~/.cursor/mcp.json`. Open **Customize** in the sidebar. Expected: `plugboard` is in the list, with the same tools. If it isn't, look at **MCP Logs** in the Output panel.
 8. Repeat steps 4 and 5 in Cursor.
 9. Delete both tokens on **Access tokens**, and ask the question of step 4 in a new session of both clients. Expected: both fail to use the tool. Then run `claude mcp remove plugboard` in the folder of step 3, and take `plugboard` out of `~/.cursor/mcp.json`.

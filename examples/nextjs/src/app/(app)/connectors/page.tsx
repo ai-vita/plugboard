@@ -7,5 +7,5 @@ import { ConnectorsView } from "./connectors-view";
 export default async function ConnectorsPage() {
   const org = await activeOrganization(await requireSession());
   if (!org) return <NoOrganization>Connectors belong to an organization.</NoOrganization>;
-  return <ConnectorsView canManage={org.role === "admin"} />;
+  return <ConnectorsView canManageOrg={org.role === "admin"} />;
 }

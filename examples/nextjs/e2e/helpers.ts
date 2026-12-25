@@ -35,8 +35,8 @@ export async function send(page: Page, message: string): Promise<void> {
 /** Adds a connector by URL and ends on its page. */
 export async function addConnector(page: Page, title: string, url: string) {
   await page.getByRole("link", { name: "Connectors", exact: true }).click();
-  await page.getByLabel("Title").fill(title);
-  await page.getByLabel("URL").fill(url);
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await page.getByLabel("URL", { exact: true }).fill(url);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
 }

@@ -45,6 +45,8 @@ const MAX_LIMIT = 100;
  */
 export async function startRegistryFixture(options: {
   servers: Array<RegistryServer | RegistryEntry>;
+  /** Default a random port. A fixed one lets an app be configured before the fixture starts. */
+  port?: number;
 }): Promise<RegistryFixture> {
   const entries = options.servers
     .map((s): Required<RegistryEntry> => {
@@ -103,7 +105,7 @@ export async function startRegistryFixture(options: {
         count: page.length,
       },
     });
-  });
+  }, options.port);
 
   return { url: listening.url, requests, close: () => listening.close() };
 }

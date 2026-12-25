@@ -18,8 +18,9 @@ function secret(): string {
 }
 
 function createCaps(): Caps {
-  // E2E installs skills from a fixture instead of GitHub (example.md).
+  // E2E uses fixtures instead of GitHub and the MCP registry (example.md).
   const github = process.env.PLUGBOARD_E2E_GITHUB_URL;
+  const registry = process.env.PLUGBOARD_E2E_REGISTRY_URL;
   const baseURL = new URL(process.env.BETTER_AUTH_URL || "http://localhost:3000").origin;
   return plugboard({
     baseURL,
@@ -34,6 +35,7 @@ function createCaps(): Caps {
     connectUrl: (connector) => `${baseURL}/connectors/${connector.id}`,
     appName: "Plugboard example",
     ...(github && { github: { apiUrl: `${github}/api`, codeloadUrl: `${github}/codeload` } }),
+    ...(registry && { registry: { url: registry } }),
     // E2E connects fixture servers on 127.0.0.1 (security.md §4).
     dangerouslyAllowPrivateNetwork: process.env.PLUGBOARD_E2E === "1",
   });

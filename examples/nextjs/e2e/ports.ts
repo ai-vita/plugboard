@@ -1,2 +1,3 @@
-/** The app reads the address of its GitHub fixture when it starts, before any test runs. */
+// The app reads the addresses of these fixtures when it starts, before any test runs.
 export const githubFixturePort = 3101;
+export const registryFixturePort = 3102;

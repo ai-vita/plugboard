@@ -31,7 +31,7 @@ export {
   type Query,
   type RequestOptions,
 } from "./client.ts";
-export type { ConnectResult } from "./connect-return.ts";
+export { type ConnectResult, describeConnectError } from "./connect-return.ts";
 export {
   type ConnectOptions,
   type ConnectorMutations,

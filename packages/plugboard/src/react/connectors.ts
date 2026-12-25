@@ -31,6 +31,12 @@ function invalidateConnector(cache: QueryCache, id: string | null): void {
   if (id !== null) cache.invalidate(keyPrefix(connectorPath(id)));
 }
 
+/**
+ * For each provider's cache, the last policy change of a connector, settled or not, which the next
+ * one waits for. Kept with the cache, so that every component under the provider shares it.
+ */
+const policyChanges = new WeakMap<QueryCache, Map<string, Promise<unknown>>>();
+
 /** `GET /catalog`: curated and host entries, optionally filtered by `q`. */
 export function useCatalog(q?: string): QueryResult<CatalogEntry[]> {
   const result = useApiQuery<{ items: CatalogEntry[] }>(`/catalog${queryString({ q: q || null })}`);
@@ -89,7 +95,15 @@ export interface ConnectorMutations extends MutationState {
   /** Stores an admin-entered OAuth client (auth.md §1.2 step 4). */
   setClient(id: string, client: SetClientInput): Promise<void>;
   deleteClient(id: string): Promise<void>;
+  /** Replaces the whole policy. */
   setPolicy(id: string, policy: Policy): Promise<Policy>;
+  /**
+   * Changes a part of the policy: reads the connector again, and replaces its policy with what
+   * `change` makes of it. The route only replaces whole policies, so an edit of the policy that a
+   * page loaded earlier would undo what others changed since. Calls for one connector under
+   * one provider run one after another; only a change by someone else between this read and this write can be lost.
+   */
+  updatePolicy(id: string, change: (policy: Policy) => Policy): Promise<Policy>;
   /** Renames the shared or the caller's connection. */
   updateConnection(id: string, input: UpdateConnectionInput): Promise<ConnectionView>;
   /** Deletes the shared or the caller's connection and its secrets. */
@@ -130,6 +144,26 @@ export function useConnectorMutations(): ConnectorMutations {
             body: policy,
           }),
         ),
+      updatePolicy: (id, change) =>
+        call(id, () => {
+          const changes = policyChanges.get(cache) ?? new Map<string, Promise<unknown>>();
+          policyChanges.set(cache, changes);
+          const next = (changes.get(id) ?? Promise.resolve()).then(async () => {
+            const connector = await client.request<ConnectorView>("GET", connectorPath(id));
+            const policy = await client.request<Policy>(
+              "PUT",
+              routePath("/connectors/:id/policy", { id }),
+              { body: change(connector.policy) },
+            );
+            cache.set(connectorPath(id), { ...connector, policy });
+            return policy;
+          });
+          changes.set(
+            id,
+            next.catch(() => {}),
+          );
+          return next;
+        }),
       updateConnection: (id, body) =>
         call(id, () =>
           client.request<ConnectionView>("PATCH", routePath("/connectors/:id/connection", { id }), {
@@ -143,7 +177,7 @@ export function useConnectorMutations(): ConnectorMutations {
           }),
         ),
     }),
-    [call, client],
+    [cache, call, client],
   );
   return { ...state, ...calls };
 }

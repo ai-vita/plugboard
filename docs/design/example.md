@@ -8,7 +8,7 @@ Pages, each added by the issue that owns the feature:
 |---|---|
 | `/sign-in`, `/sign-up` | Better Auth |
 | `/orgs` | create and switch organizations; members and roles |
-| `/connectors`, `/connectors/[id]` | minimal pages on the `plugboard/react` hooks (#31): install from the catalog or a URL, connect, disconnect, tool list; the registry components replace them (#18) |
+| `/connectors`, `/connectors/[id]` | registry components: the list of connectors, and the catalog for an admin; the detail with connections, tools and policy |
 | `/skills`, `/skills/[id]` | registry components: list, install, upload and new skill; the editor |
 | `/settings/tokens` | registry component: access tokens; how to connect Claude Code and Cursor |
 | `/chat` | TanStack AI chat with the harness plugin; approve/deny UI for Ask tools; a "connect your account" prompt with a link on `harness.auth_required` |
@@ -25,7 +25,7 @@ What the app shell (#11) sets up for the issues that plug features into it:
 - **Database:** PGlite in `PLUGBOARD_DATA_DIR` (default `.data/pglite`), opened lazily once per process so `next build` opens nothing; Drizzle migrations in `examples/nextjs/drizzle/` (generated with drizzle-kit from `src/lib/schema.ts`), applied at server start by `instrumentation.ts`. `src/lib/schema.ts` re-exports Plugboard's tables, so they are in the same migrations; CI fails when `db:generate` would write another one.
 - **Organizations:** create, switch, members with roles (owner, admin, member), invitations. The app sends no email: the inviter passes on the link that `/orgs` shows, `/orgs?invitation=<id>`, and the invited user signs up with the invited address and then opens it. A list of a user's own invitations would need a verified email address, which Better Auth requires for it.
 - **Navigation:** `src/lib/nav.ts` lists every page.
-- **E2E:** Playwright builds the app and serves it on port 3100 with `PLUGBOARD_E2E=1`, `PLUGBOARD_FAKE_MODEL=1`, test-only secrets and its own data directory (`.data/e2e`). Skills install from the GitHub fixture of `skills.spec.ts`, whose address the app gets as `PLUGBOARD_E2E_GITHUB_URL` when it starts, so that fixture has a fixed port.
+- **E2E:** Playwright builds the app and serves it on port 3100 with `PLUGBOARD_E2E=1`, `PLUGBOARD_FAKE_MODEL=1`, test-only secrets and its own data directory (`.data/e2e`). Skills install from the GitHub fixture of `skills.spec.ts`, whose address the app gets as `PLUGBOARD_E2E_GITHUB_URL` when it starts, so that fixture has a fixed port; registry search uses the registry fixture of `connectors.spec.ts` the same way (`PLUGBOARD_E2E_REGISTRY_URL`).
 
 ## Plugboard
 

@@ -63,8 +63,8 @@ To end a client's access, delete its token. To give it a new one, also after the
 - `src/lib/auth.ts`: deletes Plugboard's data of a deleted organization or a removed member
 - `src/lib/harness.ts`: `plugboardPlugin`, which gives each chat turn the connectors and skills of its organization and member
 - `src/app/(app)/chat/`: the approval of Ask tools, and the prompt to connect an account
-- `src/app/(app)/connectors/`: pages on the hooks of `plugboard/react`
-- `src/app/(app)/skills/`: pages of the registry's skill items, which are copied unchanged into `src/components/plugboard-*.tsx`
+- `src/app/(app)/connectors/`: pages of the registry's connector items, which are copied unchanged into `src/components/plugboard-*.tsx`
+- `src/app/(app)/skills/`: pages of the registry's skill items, copied the same way
 - `src/app/(app)/settings/tokens/`: the page of the registry's access token item, copied the same way
 
 ## Production build
@@ -74,7 +74,7 @@ To end a client's access, delete its token. To give it a new one, also after the
 ## Tests
 
 - `pnpm test`: unit tests
-- `pnpm e2e` in the repository root: Playwright against a production build on port 3100, with MCP servers and a stand-in for GitHub from `packages/fixtures`. Install the browser once with `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium`.
+- `pnpm e2e` in the repository root: Playwright against a production build on port 3100, with MCP servers and stand-ins for GitHub and the MCP registry from `packages/fixtures`. Install the browser once with `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium`.
 
 ## Connectors on http://localhost
 

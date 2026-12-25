@@ -7,7 +7,9 @@
       "name": "plugboard-connector-catalog",
       "type": "registry:block",
       "title": "Connector catalog",
-      "description": "Curated connector list, registry search with an Unverified badge, and a custom URL form.",
+      "description": "The organization's connectors, and a form that adds one from the curated list, from a registry search with an Unverified badge, or by URL.",
+      "dependencies": ["plugboard"],
+      "registryDependencies": ["button", "card", "input", "label"],
       "files": [
         {
           "path": "registry/plugboard/plugboard-connector-catalog/plugboard-connector-catalog.tsx",
@@ -19,10 +21,16 @@
       "name": "plugboard-connector-detail",
       "type": "registry:block",
       "title": "Connector detail",
-      "description": "Shared and personal connection status, connect and disconnect, API-key and client ID forms, and per-tool policy.",
+      "description": "Shared and personal connection status, connect and disconnect with the connect button, and the policy of each tool.",
+      "dependencies": ["plugboard"],
+      "registryDependencies": ["button", "card", "input", "label"],
       "files": [
         {
           "path": "registry/plugboard/plugboard-connector-detail/plugboard-connector-detail.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "registry/plugboard/plugboard-connect-button/plugboard-connect-button.tsx",
           "type": "registry:component"
         }
       ]
@@ -31,7 +39,9 @@
       "name": "plugboard-connect-button",
       "type": "registry:block",
       "title": "Connect button",
-      "description": "A button that connects the caller to a connector.",
+      "description": "Connects a connector, with the API-key and OAuth client forms for the servers that need them.",
+      "dependencies": ["plugboard"],
+      "registryDependencies": ["button", "input", "label"],
       "files": [
         {
           "path": "registry/plugboard/plugboard-connect-button/plugboard-connect-button.tsx",
