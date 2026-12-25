@@ -1,9 +1,10 @@
 // Owner: the OAuth connect issue (#6). Choosing the OAuth client at connect (auth.md §1.2) and the
 // client ID metadata document that CIMD points to.
 
-import type {
-  AuthorizationServerMetadata,
-  OAuthClientMetadata,
+import {
+  type AuthorizationServerMetadata,
+  type OAuthClientMetadata,
+  RegistrationRejectedError,
 } from "@modelcontextprotocol/client";
 import type { ResolvedConfig } from "../config.ts";
 import { aad, decryptJson } from "../encrypted.ts";
@@ -66,6 +67,23 @@ export function preregisteredClient(
     if (issuersMatch(stored.issuer, issuer)) return stored;
   }
   return null;
+}
+
+/** 4xx answers that say "not now" instead of "no": a later attempt may succeed. */
+const TRANSIENT_STATUSES: readonly number[] = [408, 425, 429];
+
+/**
+ * Whether the authorization server refused to register a client, as vendors do that accept only
+ * approved ones: then an admin is asked for a pre-registered client (auth.md §1.2). A network or server
+ * error is not a refusal.
+ */
+export function isRegistrationRefused(error: unknown): error is RegistrationRejectedError {
+  return (
+    error instanceof RegistrationRejectedError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    !TRANSIENT_STATUSES.includes(error.status)
+  );
 }
 
 export interface ChosenClient {

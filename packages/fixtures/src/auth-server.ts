@@ -40,6 +40,11 @@ export interface AuthServerOptions {
   cimd?: boolean;
   /** Advertise a registration endpoint (RFC 7591). Default true. */
   dcr?: boolean;
+  /**
+   * Refuse every registration with this HTTP status, while the metadata still advertises the
+   * endpoint, as vendors do that accept only approved clients. Can be replaced later on the handle.
+   */
+  refuseRegistration?: number;
   preregistered?: PreregisteredClient[];
   /** Issue a new refresh token on every refresh and refuse the old one. Default true. */
   rotateRefreshTokens?: boolean;
@@ -99,6 +104,7 @@ export interface AuthServer {
   verifier: OAuthTokenVerifier;
   onAuthorize: AuthorizeHook;
   onTokenRequest: TokenRequestHook | undefined;
+  refuseRegistration: number | undefined;
   /** Clients registered through DCR or seen through CIMD, plus the pre-registered ones. */
   clients: Map<string, RegisteredClient>;
   tokenRequests: TokenRequestRecord[];
@@ -459,6 +465,12 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
   }
 
   async function handleRegister(request: Request): Promise<Response> {
+    if (handle?.refuseRegistration !== undefined) {
+      return json(
+        { error: "access_denied", error_description: "Only approved clients" },
+        handle.refuseRegistration,
+      );
+    }
     let body: Record<string, unknown>;
     try {
       body = (await request.json()) as Record<string, unknown>;
@@ -553,6 +565,7 @@ export async function startAuthServer(options: AuthServerOptions = {}): Promise<
     verifier,
     onAuthorize: options.onAuthorize ?? (() => true),
     onTokenRequest: options.onTokenRequest,
+    refuseRegistration: options.refuseRegistration,
     clients,
     tokenRequests,
     expireAccessTokens() {

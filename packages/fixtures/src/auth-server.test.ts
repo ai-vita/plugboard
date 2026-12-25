@@ -92,6 +92,17 @@ describe("startAuthServer", () => {
     );
   });
 
+  it("refuses registrations with the given status, and still advertises the endpoint", async () => {
+    const server = await authServerWith({ refuseRegistration: 403 });
+    expect(server.metadata.registration_endpoint).toBe(`${server.url}/register`);
+    const response = await fetch(`${server.url}/register`, {
+      method: "POST",
+      body: JSON.stringify({ redirect_uris: [REDIRECT_URL] }),
+    });
+    expect(response.status).toBe(403);
+    expect(server.clients.size).toBe(0);
+  });
+
   it("completes the SDK flow with a client ID metadata document", async () => {
     const fetched: string[] = [];
     const server = await authServerWith({

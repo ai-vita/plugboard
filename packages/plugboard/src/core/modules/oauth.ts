@@ -24,6 +24,7 @@ import { accountLabel } from "../oauth/account-label.ts";
 import {
   chooseClient,
   clientMetadataDocument,
+  isRegistrationRefused,
   issuersMatch,
   preregisteredClient,
 } from "../oauth/client-identity.ts";
@@ -290,6 +291,18 @@ async function startOAuth(
       fetchFn,
     });
   } catch (error) {
+    if (isRegistrationRefused(error)) {
+      // The server's own reason is for the operator: the caller is asked for a client instead.
+      // It is the server's text, so nothing in it may start a line or steer a terminal.
+      const { message } = (toUpstreamError(error) as PlugboardError<"upstream_error">).details;
+      const reason = message.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ");
+      warn(`connector ${connector.id} needs a pre-registered OAuth client`, reason);
+      throw new PlugboardError(
+        "client_registration_required",
+        `The authorization server refused to register an OAuth client (HTTP ${error.status})`,
+        { issuer },
+      );
+    }
     throw toUpstreamError(error);
   }
   const url = provider.authorizationUrl;
