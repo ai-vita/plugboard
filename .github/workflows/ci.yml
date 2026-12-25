@@ -53,7 +53,7 @@ jobs:
       # Builds the example for production and runs it with the scripted model (no secrets).
       - run: pnpm e2e
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
@@ -62,7 +62,7 @@ jobs:
           retention-days: 7
 
   quickstart:
-    name: Quickstart in a new Next.js app
+    name: Release dry run and quickstart in a new Next.js app
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -81,16 +81,29 @@ jobs:
       DATABASE_URL: postgres://postgres:plugboard@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v6
+        with:
+          # Changesets looks up the commit of each change.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # What the next release would be: its version and changelog, the tarball, and npm's dry run.
+      - run: pnpm changeset version --allow-no-changes
+      - name: Every changeset is for plugboard
+        run: |
+          left=$(find .changeset -name '*.md' ! -name README.md)
+          if [ -n "$left" ]; then
+            echo "::error::These changesets change no version. The package name in a changeset is always \"plugboard\", also for a registry item:" $left
+            exit 1
+          fi
       - run: pnpm build:package
       - run: pnpm registry:build
-      # Follows README.md and docs/guides with the packed package, outside the workspace.
-      - run: pnpm quickstart:check
+      - run: pnpm release:pack "$RUNNER_TEMP/release"
+      # Follows README.md and docs/guides with that tarball, outside the workspace.
+      - run: pnpm quickstart:check --package "$RUNNER_TEMP"/release/package/plugboard-*.tgz
 
   mysql:
     name: Drizzle tests on MySQL 8

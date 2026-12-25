@@ -17,11 +17,13 @@
     "registry:build": "pnpm --filter @ai-vita/plugboard-registry registry:build",
     "dev": "pnpm build:package && pnpm --filter @ai-vita/plugboard-example dev",
     "quickstart:check": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/quickstart/check.ts",
+    "release:pack": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/release/pack.ts",
     "e2e": "pnpm build:package && pnpm --filter @ai-vita/plugboard-example e2e",
     "catalog:check": "pnpm --filter plugboard catalog:check"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.0",
+    "@changesets/cli": "^3.2.0",
     "@types/node": "^22.19.0",
     "typescript": "^7.1.2"
   }

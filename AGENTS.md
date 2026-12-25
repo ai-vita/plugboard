@@ -18,6 +18,7 @@ Guidance for coding agents and humans. Read this file, then [`docs/design/README
 
 - Branch: `<issue-number>-<short-slug>`, from the latest `main`.
 - Commits are atomic and independent, each a reviewable step with a message that says why. Do not squash a whole PR into one commit; fix-ups for review comments may be squashed into the commit they fix.
+- A change that a user of the package notices, also in a registry item, adds a changeset ([`.changeset/README.md`](.changeset/README.md)). Do not edit the version or `CHANGELOG.md` by hand.
 - PR title in English, body with `Closes #<n>`, what changed, how it was tested, and any design changes.
 - Merges go one way, from a PR's branch into `main` ([below](#catching-up-with-main)). Merge a PR with a merge commit, never a squash or GitHub's "Rebase and merge". Its subject is `type(scope): summary (#<pr>)`, the scope optional, and its body is one paragraph on what changed and why, then `Closes #<n>` if there is an issue.
 - Before merge: every check green on the PR's latest commit, and an adversarial review of the PR by a second agent. Never merge a PR with a red check, and don't take a missing check for a pass: GitHub may not block the merge button, and it starts no checks on a PR that conflicts with its base. Fix reasonable review comments and reply with reasons to the rest; do not accept automated review comments wholesale.
@@ -49,7 +50,9 @@ Node 22.12+ and pnpm through corepack (`corepack enable`). Keep this list curren
 - `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. The example app imports the built package, so `pnpm typecheck`, `pnpm dev` and `pnpm e2e` build `packages/plugboard` first (`pnpm build:package`); while `pnpm dev` runs, build it again to see a change to the package
 - `pnpm format`: Biome fixes formatting and import order
 - `pnpm registry:build`: builds the shadcn registry into `registry/public/r`
-- Releasing: run the Release workflow in GitHub Actions (owner only; never `npm publish` locally)
+- `pnpm changeset`: adds a changeset; `pnpm changeset version` makes the next version from them, in a pull request of its own
+- `pnpm release:pack <directory>`: packs the package as a release does, with npm's dry run; needs `pnpm build:package`, a changelog entry for the version (`pnpm changeset version`, don't commit it) and network access
+- Releasing: run the Release workflow in GitHub Actions (owner only; never `npm publish` locally), as [repository.md](docs/design/repository.md#releases) says
 - `pnpm test:mysql`: Drizzle tests against MySQL, with `PLUGBOARD_TEST_MYSQL_URL` set (CI runs it on a MySQL 8 service)
 - `pnpm dev`: runs the example app (`examples/nextjs`) on http://localhost:3000 with no other services
 - `pnpm e2e`: Playwright against a production build of the example; run `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium` once first

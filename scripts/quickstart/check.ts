@@ -6,12 +6,14 @@
 // docs/guides/host.md, with the purge.
 //
 // Needs `pnpm build:package`, `pnpm registry:build`, DATABASE_URL with an empty Postgres database,
-// and network access to npm and ui.shadcn.com. `--without-ui` leaves out the components and the .tsx blocks.
+// and network access to npm and ui.shadcn.com. `--without-ui` leaves out the components and the
+// .tsx blocks. `--package <tarball>` installs that file instead of packing the package.
 
 import { type ExecFileSyncOptions, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -23,9 +25,13 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
 
 const root = path.resolve(import.meta.dirname, "../..");
-const withUi = !process.argv.includes("--without-ui");
+const { values: options } = parseArgs({
+  options: { "without-ui": { type: "boolean" }, package: { type: "string" } },
+});
+const withUi = !options["without-ui"];
 const origin = "http://localhost:3210";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -196,13 +202,19 @@ async function useTheApp() {
   }
 }
 
+function pack(): string {
+  run("pnpm", ["pack", "--pack-destination", work], { cwd: path.join(root, "packages/plugboard") });
+  const name = readdirSync(work).find((file) => file.endsWith(".tgz"));
+  assert(name, "pnpm pack wrote no tarball");
+  return path.join(work, name);
+}
+
 async function main() {
   const busy = await fetch(origin).catch(() => null);
   assert(!busy, `${origin} answers already: stop that server first`);
 
-  run("pnpm", ["pack", "--pack-destination", work], { cwd: path.join(root, "packages/plugboard") });
-  const tarball = readdirSync(work).find((name) => name.endsWith(".tgz"));
-  assert(tarball, "pnpm pack wrote no tarball");
+  const tarball = options.package ? path.resolve(options.package) : pack();
+  assert(existsSync(tarball), `${tarball} does not exist`);
 
   const next = installed("next").replace("next@", "create-next-app@");
   run(
@@ -218,7 +230,7 @@ async function main() {
     "install",
     "--no-audit",
     "--no-fund",
-    path.join(work, tarball),
+    tarball,
     installed("better-auth"),
     installed("drizzle-orm"),
     installed("drizzle-kit"),
