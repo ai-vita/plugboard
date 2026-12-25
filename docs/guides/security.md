@@ -16,7 +16,7 @@ Credentials are encrypted with AES-256-GCM. The key is derived from `secret`, an
 
 - Use at least 32 random bytes: `openssl rand -base64 32`. A shorter secret is refused.
 - Keep it in a secret manager, apart from database backups.
-- If you lose it, the credentials are lost too. Everyone has to disconnect and then connect again, and an admin has to remove and enter each stored OAuth client again. Until then, requests that need an old value fail with a 500.
+- If you lose it, the credentials are lost too. First set `client` to `NULL` in `pb_connector` where it has a value: until then, an admin's connector pages fail with a 500. Then everyone disconnects and connects again, and an admin enters the OAuth clients again. Until that is done, tool calls that need an old value fail with a general error, and the log has the reason.
 
 **To rotate,** pass both, the new one first:
 
@@ -24,7 +24,7 @@ Credentials are encrypted with AES-256-GCM. The key is derived from `secret`, an
 secret: [process.env.PLUGBOARD_SECRET!, process.env.PLUGBOARD_SECRET_OLD!],
 ```
 
-New values use the first secret, and old ones can still be read with the second. A connection is encrypted again only when it changes, for example when its token is refreshed, and there is no script yet that rewrites all of them. So keep the old secret until every connection, and every OAuth client that an admin entered, has been saved again. Dropping it earlier breaks the rest: one old OAuth client is enough to make the list of connectors fail for admins.
+New values use the first secret, and old ones can still be read with the second. A connection is encrypted again only when its credentials change, by a token refresh or a new connect, and an OAuth client only when an admin enters it again. There is no script yet that rewrites all of them. So keep the old secret until all of them have changed. Dropping it earlier breaks the rest: one old OAuth client is enough to make the list of connectors fail for admins.
 
 Every encrypted value starts with `pb1.` and the id of its key. To see what is left, compare the start of `secrets` in `pb_connection` and of `client` in `pb_connector` with that of a value you have just saved.
 

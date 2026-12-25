@@ -30,7 +30,7 @@ If the origin changes later, users may have to connect again, because vendors ti
 
 ## Reverse proxies
 
-A wrong `baseURL` shows when someone connects: the vendor refuses the redirect address, or sends the browser to the wrong place. Without https, saves also fail with 403 `forbidden`, because Plugboard then has only the `Origin` header to compare with `baseURL`. Let the headers `Origin`, `Sec-Fetch-Site`, `Authorization` and `Cookie` through, and allow request bodies of 6 MB for skill uploads.
+A wrong `baseURL` shows when someone connects: the vendor refuses the redirect address, or sends the browser to the wrong place. Without https, except on `localhost`, saves also fail with 403 `forbidden`, because Plugboard then has only the `Origin` header to compare with `baseURL`. Let the headers `Origin`, `Sec-Fetch-Site`, `Authorization` and `Cookie` through, and allow request bodies of 6 MB for skill uploads.
 
 ## Logs
 

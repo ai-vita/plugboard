@@ -54,9 +54,9 @@ export const authorize: PlugboardConfig["authorize"] = (ctx, action) =>
   ctx.role === "admin" || memberActions.includes(action);
 ```
 
-**Roles and `authorize` govern the API, not runs.** An agent's turn and the gateway use every connector that is turned on and that the user has a connection for, whatever `authorize` says about `connector.read`. To keep a tool from members, block it in its [policy](connectors.md#tool-policy).
+**Roles and `authorize` govern the API, not runs.** An agent's turn and the gateway use every connector that is turned on and that the user has a connection for, whatever `authorize` says about `connector.read`. A tool that you [block](connectors.md#tool-policy) is blocked for everyone, admins included.
 
-A gateway token also survives a change of role. If a person who loses a role must lose their tokens too, delete them before the change, with `caps.api.tokens.list` and `caps.api.tokens.delete` and that person's context.
+A gateway token also survives a change of role. If a person who loses a role must lose their tokens too, delete them after the change, with `caps.api.tokens.list` and `caps.api.tokens.delete` and the context `{ userId, orgId, role: "admin" }` with that person's ids.
 
 One rule holds whatever `authorize` answers: nobody, admins included, can act on another user's personal connection, personal skill or token.
 
@@ -130,7 +130,7 @@ Call `purge` after your own deletion, so that the person can no longer add anyth
 **When `purge` fails,** the member is already gone from your tables, so nobody can repeat the request, and a gateway token may still work. Make sure that you notice: log the ids, or put the purge in a job that is tried again.
 
 - When your database failed, nothing was deleted. Call `purge` again with the same ids.
-- An `AggregateError` means that the rows are gone, tokens and credentials included, but some skill files are not. A second call no longer finds them, so delete them in your file storage, or for the default storage in `pb_skill_file`.
+- An `AggregateError` means that the rows are gone, tokens and credentials included, but some skill files are not. A second call no longer finds them. They are the files whose skill id is no longer in `pb_skill`: delete them in your file storage, or for the default storage in `pb_skill_file`.
 
 ## Options
 
