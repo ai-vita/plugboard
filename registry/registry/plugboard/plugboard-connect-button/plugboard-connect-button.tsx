@@ -8,6 +8,7 @@
 
 import {
   type ConnectionScope,
+  describeConnectError,
   describeError,
   type HeaderDecl,
   isPlugboardClientError,
@@ -51,6 +52,12 @@ export interface PlugboardConnectButtonProps
    * which is right when `baseURL` is the origin of the page.
    */
   callbackUrl?: string;
+  /**
+   * Whether to show that the last sign-in failed, when the browser comes back from it (default
+   * true). Turn it off where the page shows `useConnect().result` itself, and on the second button
+   * for the same connector, because the result does not say which of them started it.
+   */
+  showSignInError?: boolean;
   /** Called when the connector is connected without leaving the page. */
   onConnected?: () => void;
   /** Default "Connect". */
@@ -63,11 +70,15 @@ export interface HeaderField {
   description: string | undefined;
   required: boolean;
   secret: boolean;
-  /** What the server uses when the field is left empty. */
+  /** What Plugboard uses when only this field is left empty. */
   defaultValue: string | undefined;
 }
 
-/** The fields that ask for the values of declared headers (auth.md §2), one for each key. */
+/**
+ * The fields that ask for the values of declared headers (auth.md §2), one for each key. They are
+ * for a server that has just refused a request without any, so the only field is required, whatever
+ * its declaration says: most entries of the MCP registry do not mark their key as required.
+ */
 export function headerFields(headers: readonly HeaderDecl[]): HeaderField[] {
   const fields = new Map<string, HeaderField>();
   const add = (field: HeaderField) => {
@@ -86,18 +97,25 @@ export function headerFields(headers: readonly HeaderDecl[]): HeaderField[] {
       continue;
     }
     // The server's own rule for a `{variable}` in a template.
-    for (const [, key = ""] of value.matchAll(/\{([^{}\s]+)\}/g)) {
+    const keys = new Set(Array.from(value.matchAll(/\{([^{}\s]+)\}/g), ([, key = ""]) => key));
+    for (const key of keys) {
       const variable = variables && Object.hasOwn(variables, key) ? variables[key] : undefined;
+      const secret = variable?.isSecret !== false;
+      const defaultValue = variable?.default?.trim() || undefined;
       add({
         key,
         description: variable?.description ?? description,
         required: isRequired && variable?.isRequired !== false && variable?.default === undefined,
-        secret: variable?.isSecret !== false,
-        defaultValue: variable?.default,
+        secret,
+        // An optional header without any value is left out, and its defaults with it.
+        defaultValue: isRequired ? defaultValue : undefined,
       });
     }
   }
-  return [...fields.values()];
+  const all = [...fields.values()];
+  return all.length === 1
+    ? all.map((only) => ({ ...only, required: only.defaultValue === undefined }))
+    : all;
 }
 
 function FormButtons({
@@ -136,6 +154,10 @@ function HeadersForm({
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
   const fields = headerFields(headers);
+  // None is marked, but the server refuses a request without any.
+  const needsOne =
+    fields.length > 0 &&
+    fields.every((field) => !field.required && field.defaultValue === undefined);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,19 +172,21 @@ function HeadersForm({
     <form onSubmit={submit} aria-label="API key" className="grid gap-4">
       <p className="text-sm text-muted-foreground">
         This server needs a key. It is stored encrypted and sent only to this server.
+        {needsOne && " Fill in at least one field."}
       </p>
       {fields.map((field, i) => (
         <div key={field.key} className="grid gap-2">
           <Label htmlFor={`${id}-${i}`}>
             {field.key}
-            {!field.required && " (optional)"}
+            {!field.required && !needsOne && " (optional)"}
           </Label>
           <Input
             ref={i === 0 ? first : undefined}
             id={`${id}-${i}`}
             name={`value-${i}`}
             type={field.secret ? "password" : "text"}
-            autoComplete="off"
+            // Browsers ignore "off" for passwords, and would fill in the member's own.
+            autoComplete={field.secret ? "new-password" : "off"}
             spellCheck={false}
             required={field.required}
             placeholder={field.defaultValue}
@@ -234,7 +258,12 @@ function ClientForm({
       </div>
       <div className="grid gap-2">
         <Label htmlFor={`${id}-client-secret`}>Client secret (optional)</Label>
-        <Input id={`${id}-client-secret`} name="client-secret" type="password" autoComplete="off" />
+        <Input
+          id={`${id}-client-secret`}
+          name="client-secret"
+          type="password"
+          autoComplete="new-password"
+        />
       </div>
       <FormButtons submit="Save and connect" isPending={isPending} onCancel={onCancel} />
     </form>
@@ -254,18 +283,24 @@ function formFor(error: PlugboardClientError): Form | null {
   return null;
 }
 
-export function PlugboardConnectButton({
+export function PlugboardConnectButton(props: PlugboardConnectButtonProps) {
+  // Another connector or scope starts anew, so an open form never sends its key to another server.
+  return <ConnectButton key={`${props.connectorId} ${props.scope}`} {...props} />;
+}
+
+function ConnectButton({
   connectorId,
   scope = "personal",
   canManageOrg = false,
   returnTo,
   callbackUrl,
+  showSignInError = true,
   onConnected,
   children = "Connect",
   disabled,
   ...button
 }: PlugboardConnectButtonProps) {
-  const { connect, isPending: isConnecting } = useConnect();
+  const { connect, result, isPending: isConnecting } = useConnect();
   const { setClient, isPending: isSaving } = useConnectorMutations();
   const isPending = isConnecting || isSaving;
   const [form, setForm] = useState<Form | null>(null);
@@ -323,9 +358,12 @@ export function PlugboardConnectButton({
     setForm(null);
   }
 
-  const alert = failure && (
+  const failedSignIn =
+    showSignInError && result?.status === "error" && result.connectorId === connectorId;
+  const message = failure ?? (failedSignIn ? describeConnectError(result.code) : null);
+  const alert = message && (
     <p role="alert" className="basis-full text-sm text-destructive">
-      {failure}
+      {message}
     </p>
   );
   if (form) {
