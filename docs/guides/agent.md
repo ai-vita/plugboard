@@ -5,10 +5,10 @@
 ## Install
 
 ```sh
-npm install @tanstack/ai@^1.15.0 @tanstack/ai-harness@0.9.0 @tanstack/ai-persistence@^1.2.0 @tanstack/ai-mcp@1.5.0 @tanstack/ai-skills@1.0.8
+npm install --save-exact @tanstack/ai@^1.16.0 @tanstack/ai-harness@0.10.0 @tanstack/ai-persistence@^1.2.0 @tanstack/ai-mcp@1.5.2 @tanstack/ai-skills@1.0.9
 ```
 
-Install these versions, not the latest: the harness is experimental and a minor release can change its API. Plugboard is built and tested with 0.9, and newer releases of `ai-mcp` and `ai-skills` ask for harness 0.10.
+`--save-exact` keeps npm from saving ranges: the harness is experimental and a minor release can change its API. Plugboard is built and tested with 0.10, and each release of `ai-mcp` and `ai-skills` accepts one minor version of the harness, so even a patch release of them can ask for a newer harness than Plugboard accepts.
 
 ## Add the plugin
 

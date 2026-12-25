@@ -100,7 +100,7 @@ An agent sees a tool as `<slug>_<tool>`, such as `linear_list_issues`. The slug 
 
 ## Known limits
 
-- Some servers answer 403 or a 5xx status to the first message of the newest MCP protocol version. They connect in the UI and work through the gateway, but fail in the TanStack harness: the agent sees their tools and every call fails. The server's log line is `[plugboard] could not list the tools`. `@tanstack/ai-mcp` 1.5 has no setting for it ([design/runtime.md](../design/runtime.md) §2).
+- Some servers answer 403 or a 5xx status to the first message of the newest MCP protocol version. They connect in the UI and work through the gateway, but fail in the TanStack harness: the agent sees their tools and every call fails. The server's log line is `[plugboard] could not list the tools`. [#78](https://github.com/ai-vita/plugboard/issues/78) will fix it.
 - CI connects to test servers, not to vendors. Real accounts are checked by hand ([manual verification](../manual-verification.md)), so expect surprises with a vendor's sign-in and please report them.
 - The protocol's local stdio servers, OpenAPI and GraphQL are not supported.
 

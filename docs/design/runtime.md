@@ -44,7 +44,7 @@ interface RuntimeConnection {
 
 ## 2. Harness plugin
 
-`plugboardPlugin(caps, options?)` from `plugboard/tanstack-ai`, built on `@tanstack/ai-harness` 0.9.0, `@tanstack/ai-mcp` 1.5.0 and `@tanstack/ai-skills` 1.0.8.
+`plugboardPlugin(caps, options?)` from `plugboard/tanstack-ai`, built on `@tanstack/ai-harness` 0.10.0, `@tanstack/ai-mcp` 1.5.2 and `@tanstack/ai-skills` 1.0.9.
 
 One harness session can be advanced by different members (a Vita task thread), so the plugin resolves everything per turn, never per session. It is a plugin with `lifetime: "turn"`: the harness runs its `setup(ctx)` for each turn, with `ctx.turn` set.
 
@@ -54,7 +54,7 @@ One harness session can be advanced by different members (a Vita task thread), s
 - After a ready connection lists live, call `conn.noteTools(defs)` so the tool cache stays current. `defs` are all definitions as the server listed them; ai-mcp's tools have the title, description and schema filled in, and lack the tools it cannot call (task-required ones on a server without tasks).
 - ai-mcp binds a tool to the client that listed it. When that client is no longer the cached one at a call (idle, or its session ended), the plugin lists again and calls the tool of the new client. A listing that fails because the session ended since the last turn is repeated once with a new client; a tool call is never repeated.
 - A turn waits at most 15 seconds for a connection to connect and list, and so does a call that has to reconnect. Turns share a client's connect and its listing, so neither is aborted when one turn stops waiting; a listing ends by itself after the same 15 seconds, and a connect goes on, so a server that starts slowly is ready for a later turn.
-- ai-mcp probes for spec 2026-07-28 before the 2025 handshake, and `caps.connect` does not. A server that answers the unknown `server/discover` with 403 or 5xx, or not at all, therefore works through `caps.connect` and fails in the harness. ai-mcp 1.5.0 has no option for it.
+- ai-mcp probes for spec 2026-07-28 before the 2025 handshake, and `caps.connect` does not. A server that answers the unknown `server/discover` with 403 or 5xx, or not at all, therefore works through `caps.connect` and fails in the harness. ai-mcp's `prior: { kind: "legacy" }` skips the probe; the plugin does not use it yet ([#78](https://github.com/ai-vita/plugboard/issues/78)).
 - If connecting or listing a ready connection fails, catch it for that connection only, and map it with `toUpstreamError` (`src/core/upstream.ts`) before looking at its code, because ai-mcp and the SDK wrap Plugboard's own errors: an `auth_required` turns it into an auth-required connection; any other error is logged and the connection's cached tools are offered as stubs that fail with the upstream error.
 - For each **auth_required** connection, build tools from `cachedTools` with the same naming, filter and approval rules.
 - Wrap every tool's execution. On a core `auth_required` error (or for an auth-required stub), call `ctx.session.authRequired({ connector: slug, url: connectUrl })`, which publishes `harness.auth_required` so the host can show a connect prompt (a session event: the AG-UI stream of a run, `POST …/run`, which TanStack's `useChat` reads, does not carry it, so the host reads the session's `GET …/events`, for example with `createHarnessClient().events()`), then throw the harness `AuthRequiredError(slug, connectUrl)` so the tool fails with that message. v1 does not pause the run: the user connects and sends the message again. Call `onToolCall` (§4) after every call. The model reads the whole error text that a tool reports, the short form of a transport failure (both with the credentials of the connection removed, `transport.redact`), and only a general message for a store or decryption failure, which goes to the harness's `logger`.
@@ -68,7 +68,7 @@ One harness session can be advanced by different members (a Vita task thread), s
   - A store failure while listing skills fails the turn like one in `caps.runtime`. Skill tools need no approval and are not reported to `onToolCall`, which is about connectors.
   - One chat has room for one `withSkills` (the last one replaces the others), and it refuses a model tool with provider-hosted skills. A host that has either passes `skills: false`; with its own `withSkills`, it adds `skillSource(caps, …)` to that one's sources.
 
-These hook names are confirmed against the ai-harness 0.9.0 typings.
+These hook names are confirmed against the ai-harness 0.10.0 typings. From 0.9 to 0.10 nothing that the plugin uses changed; the releases of ai-mcp and ai-skills that go with it differ only in the versions of `ai` and the harness they accept.
 
 Required tests: two turns of one session by two users get each user's own personal connection and skills; Block tools are absent; Ask tools need approval; an unconnected personal connector publishes `harness.auth_required` with the connector slug; `onToolCall` is called with `via: "harness"`.
 
