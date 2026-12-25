@@ -146,7 +146,7 @@ Plugboard's tables have no foreign keys to host tables, so the host must call pu
 | `caps.api.purge({ userId })` | everything owned by the user in every organization: personal connections, personal skills and their files, access tokens |
 | `caps.api.purge({ orgId, userId })` | the same, limited to one organization (a member leaves an organization) |
 
-Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, which returns a `SkillRef` for every deleted skill, then calls `SkillFiles.delete(ref)` for each ([skills.md](skills.md) §4), so a host's own file storage is purged too. If a file deletion fails, purge still tries the others and then throws an `AggregateError`; the rows are already gone, so the host retries the files with its own `SkillFiles`.
+Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, which returns a `SkillRef` for every deleted skill, then calls `SkillFiles.delete(ref)` for each ([skills.md](skills.md) §4), so a host's own file storage is purged too. If a file deletion fails, purge still tries the others and then throws an `AggregateError`; the rows are already gone, so the host retries the files with its own `SkillFiles`. If the store fails, nothing is deleted and the same call can be repeated. Until a purge succeeds, a removed member's gateway tokens work, because the gateway does not call `getContext` or `authorize` ([gateway.md](gateway.md) §2), so a host must notice a failed one.
 
 ## 8. Deployment
 

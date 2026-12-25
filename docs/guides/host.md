@@ -36,7 +36,7 @@ Any framework works that can hand over a web-standard `Request` and send back a 
 | `skill.personal.manage` | admin, member |
 | `token.manage`: one's own tokens for the [gateway](gateway.md) | admin, member |
 
-Pass `authorize` to `plugboard()` to decide yourself. It replaces the whole table, so it must answer for every action, and only `true` allows. This one lets only admins create gateway tokens:
+Pass `authorize` to `plugboard()` to decide yourself. It replaces the whole table, so it must answer for every action, and only `true` allows. This one lets only admins create, list and delete gateway tokens:
 
 ```ts
 // lib/plugboard-authorize.ts
@@ -53,6 +53,10 @@ const memberActions: readonly Action[] = [
 export const authorize: PlugboardConfig["authorize"] = (ctx, action) =>
   ctx.role === "admin" || memberActions.includes(action);
 ```
+
+**Roles and `authorize` govern the API, not runs.** An agent's turn and the gateway use every connector that is turned on and that the user has a connection for, whatever `authorize` says about `connector.read`. To keep a tool from members, block it in its [policy](connectors.md#tool-policy).
+
+A gateway token also survives a change of role. If a person who loses a role must lose their tokens too, delete them before the change, with `caps.api.tokens.list` and `caps.api.tokens.delete` and that person's context.
 
 One rule holds whatever `authorize` answers: nobody, admins included, can act on another user's personal connection, personal skill or token.
 
@@ -101,8 +105,8 @@ import { caps } from "./plugboard";
 export const auth = betterAuth({
   database: new Pool({ connectionString: process.env.DATABASE_URL }),
   emailAndPassword: { enabled: true },
-  user: {
-    deleteUser: { enabled: true, afterDelete: (user) => caps.api.purge({ userId: user.id }) },
+  databaseHooks: {
+    user: { delete: { after: (user) => caps.api.purge({ userId: user.id }) } },
   },
   disabledPaths: ["/organization/leave"],
   plugins: [
@@ -121,9 +125,36 @@ export const auth = betterAuth({
 
 This file and `lib/plugboard.ts` import each other. That works because each uses the other only inside functions, and because `caps` has a written type (`caps: Caps`).
 
-Call `purge` after your own deletion, so that the person can no longer add anything. If it throws, call it again. It deletes your copy of the credentials and does not revoke access at the vendor. Shared connectors and connections that a removed member made stay, because they belong to the organization.
+Call `purge` after your own deletion, so that the person can no longer add anything. It deletes your copy of the credentials and does not revoke access at the vendor. Shared connectors and connections that a removed member made stay, because they belong to the organization.
+
+**When `purge` fails,** the member is already gone from your tables, so nobody can repeat the request, and a gateway token may still work. Make sure that you notice: log the ids, or put the purge in a job that is tried again.
+
+- When your database failed, nothing was deleted. Call `purge` again with the same ids.
+- An `AggregateError` means that the rows are gone, tokens and credentials included, but some skill files are not. A second call no longer finds them, so delete them in your file storage, or for the default storage in `pb_skill_file`.
 
 ## Options
+
+The other guides show some options as files of their own. They go in here, together with the four of the quickstart:
+
+```ts
+// lib/plugboard-options.ts
+import type { PlugboardConfig } from "plugboard";
+import { authorize } from "./plugboard-authorize";
+import { catalog } from "./plugboard-catalog";
+import { clients } from "./plugboard-clients";
+import { connectUrl } from "./plugboard-connect-url";
+import { onToolCall } from "./plugboard-log";
+
+/** In lib/plugboard.ts: plugboard({ ...options, baseURL, secret, store, getContext }) */
+export const options: Partial<PlugboardConfig> = {
+  appName: "Acme",
+  authorize,
+  catalog,
+  clients,
+  connectUrl,
+  onToolCall,
+};
+```
 
 `plugboard(options)` checks its options when it starts and throws a `PlugboardConfigError` that lists what is wrong, a misspelt name included.
 
@@ -143,4 +174,4 @@ Call `purge` after your own deletion, so that the person can no longer add anyth
 
 ## Server code
 
-`caps.api` has every operation of the HTTP API as a function that takes the context first, for example `caps.api.connectors.list({ userId, orgId, role })`. It applies the same permissions. The names are in [design/http-api.md](../design/http-api.md#2-server-api).
+`caps.api` has the operations of the HTTP API as functions that take the context first, for example `caps.api.connectors.list({ userId, orgId, role })`. They apply the same permissions. The HTTP API also checks the shape of its input and some functions do not, so check what comes from outside before you pass it on. The names are in [design/http-api.md](../design/http-api.md#2-server-api).

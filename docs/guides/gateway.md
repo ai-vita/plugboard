@@ -1,6 +1,6 @@
 # MCP gateway
 
-The gateway is an MCP server at `<your app>/api/plugboard/mcp`. It gives an outside client, such as Claude Code or Cursor (called Grok Build since November 2026), one URL with every connector that its user can use, so nobody sets up each server in each client. It is part of the handler, so there is nothing to turn on.
+The gateway is an MCP server at `<your app>/api/plugboard/mcp` (`/mcp` under your `basePath`). It gives an outside client, such as Claude Code or Cursor (called Grok Build since November 2026), one URL with every connector that its user can use, so nobody sets up each server in each client. It is part of the handler, so there is nothing to turn on.
 
 ## Connect a client
 
@@ -45,7 +45,7 @@ For a connector where that is not enough, an admin can hide its Ask tools from t
 
 - Plugboard stores a hash of the token, so a lost one cannot be shown again. Delete it and create another.
 - A token never expires unless its user chose an expiry.
-- **A token works without `getContext`.** Someone you removed from an organization keeps access through their token until you call [`purge`](host.md#delete-data-mandatory).
+- **A token works without `getContext`.** Someone you removed from an organization keeps access through their token until you call [`purge`](host.md#delete-data-mandatory), and someone who lost a role keeps the tokens they have.
 - To let only some people create tokens, answer `token.manage` in [`authorize`](host.md#permissions).
 - The gateway has no rate limit of its own. If you need one, put it in front of the route.
 

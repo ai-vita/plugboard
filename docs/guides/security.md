@@ -16,7 +16,7 @@ Credentials are encrypted with AES-256-GCM. The key is derived from `secret`, an
 
 - Use at least 32 random bytes: `openssl rand -base64 32`. A shorter secret is refused.
 - Keep it in a secret manager, apart from database backups.
-- If you lose it, the credentials are lost too, and everyone has to connect again.
+- If you lose it, the credentials are lost too. Everyone has to disconnect and then connect again, and an admin has to remove and enter each stored OAuth client again. Until then, requests that need an old value fail with a 500.
 
 **To rotate,** pass both, the new one first:
 
@@ -24,7 +24,9 @@ Credentials are encrypted with AES-256-GCM. The key is derived from `secret`, an
 secret: [process.env.PLUGBOARD_SECRET!, process.env.PLUGBOARD_SECRET_OLD!],
 ```
 
-New values use the first secret, and old ones can still be read with the second. A connection is encrypted again only when it changes, for example when its token is refreshed, and there is no script yet that rewrites all of them. So keep the old secret until every connection has been made again; dropping it earlier breaks those that were not.
+New values use the first secret, and old ones can still be read with the second. A connection is encrypted again only when it changes, for example when its token is refreshed, and there is no script yet that rewrites all of them. So keep the old secret until every connection, and every OAuth client that an admin entered, has been saved again. Dropping it earlier breaks the rest: one old OAuth client is enough to make the list of connectors fail for admins.
+
+Every encrypted value starts with `pb1.` and the id of its key. To see what is left, compare the start of `secrets` in `pb_connection` and of `client` in `pb_connector` with that of a value you have just saved.
 
 If the secret leaked, rotating is not enough: revoke the access at the vendors.
 
@@ -44,7 +46,7 @@ An admin can enter any URL, and servers name further URLs, so every such request
 - https only, and only to public addresses: private, loopback, link-local and cloud-metadata addresses are refused.
 - The address is resolved once and the connection uses exactly that one, so a DNS answer that changes in between has no effect.
 - Each redirect is checked again. Credentials are not sent on to another origin.
-- Time and size limits apply.
+- Connecting and waiting for an answer have time limits, and what Plugboard reads into memory from OAuth servers, the registry and GitHub has size limits. The answer of an MCP server has no size limit.
 
 `dangerouslyAllowPrivateNetwork` turns the address checks off for tests, and `plugboard()` refuses to start with it when `NODE_ENV` is `production`. An MCP server inside your private network is therefore not supported.
 
