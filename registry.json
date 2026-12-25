@@ -1,0 +1,6 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "plugboard",
+  "homepage": "https://github.com/ai-vita/plugboard",
+  "include": ["registry/registry.json"]
+}
