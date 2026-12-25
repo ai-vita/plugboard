@@ -78,6 +78,8 @@ export {
 // in lib/plugboard.ts: store: drizzleStore(db, { dialect: "mysql" })
 ```
 
+With `"moduleResolution": "nodenext"` in TypeScript, the project must be ESM (`"type": "module"`): in a CommonJS one, `drizzleStore(db)` does not type-check, because Drizzle has separate types for the two. `"bundler"`, the setting of Next.js, works either way.
+
 For another database, implement the [`Store` interface](../design/contracts.md#4-store-interface). SQLite is not supported yet.
 
 ## Delete data (mandatory)
