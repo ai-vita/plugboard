@@ -137,9 +137,9 @@ describe("PlugboardAccessTokens", () => {
     await waitFor(() =>
       expect(writeText).toHaveBeenLastCalledWith(cursorConfig("plugboard", url, token)),
     );
-    expect(
-      text(within(panel).getByRole("button", { name: "Copy Cursor configuration" })),
-    ).toContain("Copied");
+    // The button changes only after the clipboard has answered.
+    const button = within(panel).getByRole("button", { name: "Copy Cursor configuration" });
+    await waitFor(() => expect(text(button)).toContain("Copied"));
     expect(api.callsOf("tokens.create")[0]?.body).toEqual({ name: "Laptop 2" });
   });
 
