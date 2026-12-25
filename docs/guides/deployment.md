@@ -8,9 +8,9 @@ Plugboard needs the Node.js runtime, 22.12 or newer. Edge runtimes do not work, 
 |---|---|---|
 | Works | yes, the best fit | yes |
 | Upstream MCP connections | kept and used again for 10 minutes | often opened again, with the handshake and the tool list |
-| Several instances | yes: shared state is in the database | yes |
+| Several instances | designed for it: shared state is in the database. Not tested yet with two servers. | the same |
 
-A function must be allowed to run as long as a tool call takes: up to 60 seconds for one call through the gateway, and longer for an agent's turn.
+A function must be allowed to run as long as its work takes. Through the gateway, one tool call may take 60 seconds, and connecting to the server comes on top, so allow two minutes. An agent's turn can take longer. The agent's sessions need storage that all instances share, which the [agent guide](agent.md)'s in-memory example is not.
 
 ## Before you go live
 
@@ -30,7 +30,7 @@ If the origin changes later, users may have to connect again, because vendors ti
 
 ## Reverse proxies
 
-Plugboard compares the `Origin` header of a changing request with `baseURL`, so a wrong `baseURL` shows as 403 `forbidden` on every save. Let the headers `Origin`, `Sec-Fetch-Site`, `Authorization` and `Cookie` through, and allow request bodies of 6 MB for skill uploads.
+A wrong `baseURL` shows when someone connects: the vendor refuses the redirect address, or sends the browser to the wrong place. Without https, saves also fail with 403 `forbidden`, because Plugboard then has only the `Origin` header to compare with `baseURL`. Let the headers `Origin`, `Sec-Fetch-Site`, `Authorization` and `Cookie` through, and allow request bodies of 6 MB for skill uploads.
 
 ## Logs
 

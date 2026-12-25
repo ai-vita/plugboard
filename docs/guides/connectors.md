@@ -45,7 +45,9 @@ Discovery, PKCE, code exchange and token refresh are done by the official MCP SD
 2. **A Client ID Metadata Document:** Plugboard serves one, and a server that supports it reads it. It needs your app on public https, so it does not work on `http://localhost`.
 3. **Dynamic client registration,** where the server offers it.
 
-If none works, connecting fails with `client_registration_required`, and the UI asks an admin for a client ID and secret. In the curated list, Asana, Box, GitHub and HubSpot need a registered client. The redirect URL to register is your `baseURL` followed by `/api/plugboard/oauth/callback`.
+If the server offers none of these, connecting fails with `client_registration_required`, and the UI asks an admin for a client ID and secret. In the curated list, Asana, Box, GitHub and HubSpot need a registered client. The redirect URL to register is your `baseURL`, your `basePath` and `/oauth/callback`, for example `https://app.example.com/api/plugboard/oauth/callback`.
+
+Some vendors offer registration and then accept only apps that they have approved. Connecting then fails with `upstream_error`, and the UI does not ask for a client. Register one at the vendor and add it to `clients`:
 
 ```ts
 // lib/plugboard-clients.ts
@@ -59,7 +61,7 @@ export const clients: PlugboardConfig["clients"] = {
 };
 ```
 
-The key is the issuer that the server announces. The error `client_registration_required` names it.
+The key is the issuer that the server announces: `issuer` in its authorization server metadata. The error `client_registration_required` names it too.
 
 ### API keys
 

@@ -9,7 +9,7 @@ A skill is a folder with a `SKILL.md`, in the [Agent Skills](https://agentskills
 
 | Source | Details |
 |---|---|
-| GitHub | `owner/name` with an optional folder and ref, or a `https://github.com/…/tree/…` address. Public repositories only. |
+| GitHub | `owner/name` with an optional folder and ref, or a `https://github.com/…/tree/…` address. In an address, a branch whose name has a `/` is misread, so use the separate fields for it. Public repositories only. |
 | Search | Finds skills on [skills.sh](https://skills.sh) and installs them from GitHub. |
 | Upload | A zip with the `SKILL.md` at the top or in one folder. |
 | Editor | Write the `SKILL.md` and other files in the app. |

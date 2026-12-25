@@ -76,7 +76,7 @@ Start the app, sign in, choose an organization and open `/api/plugboard/catalog`
 
 **Next:** [add the UI](docs/guides/ui.md), [give the tools to your agent](docs/guides/agent.md), or [connect Claude Code](docs/guides/gateway.md).
 
-CI follows these steps, and the code in the guides, in a new Next.js app ([`scripts/quickstart`](scripts/quickstart/check.ts)).
+CI follows these steps in a new Next.js app, and builds the code of the guides in it ([`scripts/quickstart`](scripts/quickstart/check.ts)).
 
 ## Guides
 

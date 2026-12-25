@@ -105,15 +105,20 @@ export async function listTools(orgId: string, userId: string) {
   const tools = [];
   for (const conn of connections) {
     if (conn.state !== "ready") continue; // conn.authRequired says where to connect
-    const client = await caps.connect(conn); // shared and cached: never close it
-    for (const tool of (await client.listTools()).tools) {
-      const tier = conn.tier(tool);
-      const name = tier === "block" ? undefined : conn.exposedName(tool.name);
-      if (name) tools.push({ name, tool, needsApproval: tier === "ask" });
+    try {
+      const client = await caps.connect(conn); // shared and cached: never close it
+      for (const tool of (await client.listTools()).tools) {
+        const tier = conn.tier(tool);
+        const name = tier === "block" ? undefined : conn.exposedName(tool.name);
+        if (name) tools.push({ name, tool, needsApproval: tier === "ask" });
+      }
+    } catch (error) {
+      // One server that is down must not take the other tools away.
+      console.warn(`could not list the tools of ${conn.connector.slug}`, error);
     }
   }
   return tools;
 }
 ```
 
-To run one, find it with `runtime.lookup(name)`, check its tier again, call `caps.connect` again and then `client.callTool`. [design/runtime.md](../design/runtime.md) §1 has the rules, errors included.
+To run one, find it with `runtime.lookup(name)`, check its tier again, call `caps.connect` again and then `client.callTool`. `onToolCall` does not see these calls. [design/runtime.md](../design/runtime.md) §1 has the rules, errors included.

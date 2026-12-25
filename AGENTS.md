@@ -37,7 +37,7 @@ Guidance for coding agents and humans. Read this file, then [`docs/design/README
 - TypeScript strict, ESM, Node 22+. The core (`packages/plugboard/src/core`) must not import TanStack, React or Drizzle.
 - Every issue fills only the files it owns (contracts.md §5). A one-line call-site change in a file owned by an already merged blocker is fine; anything larger goes in a file of your own.
 - Tests next to the code (`*.test.ts`). Use `@ai-vita/plugboard-fixtures` for MCP and OAuth servers; tests set `dangerouslyAllowPrivateNetwork: true`.
-- User documentation is `README.md` and `docs/guides/`. A change that a user of the package sees changes them in the same PR; `pnpm quickstart:check` runs their code.
+- User documentation is `README.md` and `docs/guides/`. A change that a user of the package sees changes them in the same PR; `pnpm quickstart:check` builds their code.
 - Anything that needs real vendor accounts, a real model key or a human client goes in `docs/manual-verification.md` and the `needs-owner` issue, not in CI.
 - Licensing ([`references.md`](docs/design/references.md) §2): never copy code or data from Kortix CompanyOS or Open Connector newer than v1.9.4, or from Coral's `ee/`. Vendored files keep their notice and are listed in `THIRD_PARTY_NOTICES.md`.
 
@@ -53,6 +53,6 @@ Node 22.12+ and pnpm through corepack (`corepack enable`). Keep this list curren
 - `pnpm test:mysql`: Drizzle tests against MySQL, with `PLUGBOARD_TEST_MYSQL_URL` set (CI runs it on a MySQL 8 service)
 - `pnpm dev`: runs the example app (`examples/nextjs`) on http://localhost:3000 with no other services
 - `pnpm e2e`: Playwright against a production build of the example; run `pnpm --filter @ai-vita/plugboard-example exec playwright install chromium` once first
-- `pnpm quickstart:check`: follows the README and the guides in a new Next.js app ([testing.md](docs/design/testing.md) §5); needs `pnpm build:package`, `pnpm registry:build`, an empty Postgres database in `DATABASE_URL`, and network access
+- `pnpm quickstart:check`: follows the README in a new Next.js app and builds the code of the guides in it ([testing.md](docs/design/testing.md) §5); needs `pnpm build:package`, `pnpm registry:build`, an empty Postgres database in `DATABASE_URL`, and network access
 - `pnpm --filter @ai-vita/plugboard-example db:generate`: writes a migration after a change to the example's Drizzle schema or to Plugboard's tables (build the package first); CI fails when one is missing
 - `pnpm catalog:check [id…]`: checks curated catalog entries against their real servers without credentials ([catalog.md](docs/design/catalog.md) §1.1); needs network access, and the Catalog check workflow runs it on pull requests that change `catalog.json`
