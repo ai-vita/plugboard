@@ -23,6 +23,7 @@ import { z } from "zod";
 import type { Caps, PlugboardConfig } from "../core/config.ts";
 import { createCrypto } from "../core/crypto.ts";
 import { aad, encryptJson } from "../core/encrypted.ts";
+import { PlugboardError } from "../core/errors.ts";
 import { createMemoryStore } from "../core/memory-store.ts";
 import { plugboard } from "../core/plugboard.ts";
 import { createRuntime } from "../core/runtime.ts";
@@ -887,6 +888,123 @@ describe("a server that ends its session", () => {
     await session.cancel();
     await settled;
     await vi.waitFor(() => expect(count).toBe(3));
+  });
+});
+
+describe("the protocol probe", () => {
+  /** A 2025-era server that answers the probe with what `probe` returns. */
+  function withProbe(probe: () => Response | Promise<Response>) {
+    const server = sessionServer({ unknownSession: 404 });
+    const methods: string[] = [];
+    const fetch: CheckedFetch = async (input, init) => {
+      if (init.method !== "POST") return server.fetch(input, init);
+      const { method } = JSON.parse(String(init.body));
+      methods.push(method);
+      return method === "server/discover" ? probe() : server.fetch(input, init);
+    };
+    return { fetch, methods, restart: server.restart };
+  }
+
+  test.each<[string, () => Response]>([
+    ["403", () => new Response("forbidden", { status: 403 })],
+    [
+      "403 for a missing scope",
+      () => {
+        const headers = { "www-authenticate": 'Bearer error="insufficient_scope", scope="x"' };
+        return new Response("forbidden", { status: 403, headers });
+      },
+    ],
+    ["500", () => new Response("error", { status: 500 })],
+    ["503", () => new Response("unavailable", { status: 503 })],
+    ["a web page", () => new Response("<p>", { headers: { "content-type": "text/html" } })],
+    ["JSON that is not JSON-RPC", () => Response.json({ error: "unknown method" })],
+  ])("a server that answers it with %s gives its live tools", async (_, probe) => {
+    const { fetch, methods } = withProbe(probe);
+    const { connector, connect, open } = setup({ fetch });
+    await connect(await connector(allowAll), null, "k1");
+    const { session, logger } = await open();
+    expect((await session.send(calls(["notion_echo"]))).text).toBe("called in s1");
+    expect(methods.slice(0, 3)).toEqual([
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+    ]);
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("[plugboard]"));
+  });
+
+  test("so does one that never answers it, in the same turn", async () => {
+    const before = listing.probeTimeoutMs;
+    listing.probeTimeoutMs = 50;
+    try {
+      const { fetch } = withProbe(() => new Promise(() => {}));
+      const { connector, connect, open } = setup({ fetch });
+      await connect(await connector(allowAll), null);
+      const { session } = await open();
+      expect((await session.send(calls(["notion_echo"]))).text).toBe("called in s1");
+    } finally {
+      listing.probeTimeoutMs = before;
+    }
+  });
+
+  test("the next client probes again, so an upgraded server is noticed", async () => {
+    const { fetch, methods, restart } = withProbe(() => new Response(null, { status: 500 }));
+    const { connector, connect, open } = setup({ fetch });
+    await connect(await connector(allowAll), null);
+    const { session } = await open();
+    await session.send(calls(["notion_echo"]));
+    restart();
+    expect((await session.send(calls(["notion_echo"]))).text).toBe("called in s2");
+    expect(methods.filter((method) => method === "server/discover")).toHaveLength(2);
+  });
+
+  test.each<[string, () => Response, string]>([
+    ["a rejected key", () => new Response("no", { status: 401 }), "Sign in to notion first"],
+    [
+      "a blocked address",
+      () => {
+        throw new PlugboardError("blocked_url", "this URL is not allowed", { url: URL_ });
+      },
+      "this URL is not allowed",
+    ],
+    [
+      "a server that cannot be reached",
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      "fetch failed",
+    ],
+  ])("%s gets no second try", async (_, probe, message) => {
+    const { fetch, methods } = withProbe(probe);
+    const { connector, connect, open } = setup({ fetch });
+    await connect(await connector({ tools: cache("echo"), ...allowAll }), null, "k1");
+    const { session } = await open();
+    expect((await session.send(calls(["notion_echo"]))).text).toContain(message);
+    expect(methods).toEqual(["server/discover"]);
+  });
+
+  test("nor does an OAuth sign-in that the server rejects", async () => {
+    const { fetch, methods } = withProbe(() => new Response("no", { status: 401 }));
+    const { store, connector, connect, open } = setup({ fetch });
+    const row = await connect(await connector({ tools: cache("echo"), ...allowAll }), null);
+    const secrets = { tokens: { access_token: "t", token_type: "Bearer" } };
+    await store.connections.update(ORG, row.id, {
+      authType: "oauth",
+      secrets: encryptJson(crypto, secrets, aad.connectionSecrets(row.id)),
+    });
+    const { session, authRequests } = await open();
+    expect((await session.send(calls(["notion_echo"]))).text).toContain("Sign in to notion first");
+    expect(authRequests).toHaveLength(1);
+    expect(methods).toEqual(["server/discover"]);
+  });
+
+  test("a server that is down reports what the handshake says", async () => {
+    const down = async () => new Response("down for maintenance", { status: 503 });
+    const { connector, connect, open } = setup({ fetch: down });
+    await connect(await connector({ tools: cache("echo"), ...allowAll }), null);
+    const { session, logger } = await open();
+    expect((await session.send(calls(["notion_echo"]))).text).toContain("down for maintenance");
+    const warnings = logger.warn.mock.calls.filter(([text]) => text.includes("[plugboard]"));
+    expect(warnings).toHaveLength(1);
   });
 });
 

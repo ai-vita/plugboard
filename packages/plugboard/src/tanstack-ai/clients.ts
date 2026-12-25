@@ -1,20 +1,34 @@
 // The MCP clients of the harness plugin (runtime.md §2): one `@tanstack/ai-mcp` client per
 // connection, shared by the turns of this process.
 
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import {
+  InsufficientScopeError,
+  type PriorDiscovery,
+  SdkError,
+  SdkErrorCode,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import { createMCPClient, MCPConnectionError, type McpServerTool } from "@tanstack/ai-mcp";
-import { type CacheableClient, ClientCache } from "../core/client-cache.ts";
+import { type CacheableClient, ClientCache, type Track } from "../core/client-cache.ts";
 import type { Caps } from "../core/config.ts";
 import { PlugboardError } from "../core/errors.ts";
 import { toolCallFailure } from "../core/tool-call.ts";
 import type { RuntimeConnection, ToolDef } from "../core/types.ts";
 import { toToolDef } from "../core/upstream.ts";
 
-/**
- * Longest a turn, or a call that has to reconnect, waits for one connector to connect and list its
- * tools; the SDK alone would wait a minute per request. A mutable object so tests can shorten it.
- */
-export const listing = { timeoutMs: 15_000 };
+/** Limits of connecting and listing. A mutable object so tests can shorten them. */
+export const listing = {
+  /**
+   * Longest a turn, or a call that has to reconnect, waits for one connector to connect and list
+   * its tools; the SDK alone would wait a minute per request.
+   */
+  timeoutMs: 15_000,
+  /**
+   * Longest wait for the answer to ai-mcp's protocol probe. The 2025 handshake after it must fit in
+   * `timeoutMs` too, or fail there: the checked fetch gives up connecting to a host after 10 s.
+   */
+  probeTimeoutMs: 4_000,
+};
 
 export interface Listing {
   /** Every tool, as the server listed it: what the tool cache stores. */
@@ -33,6 +47,7 @@ async function connectClient(
   appName: string,
   transport: StreamableHTTPClientTransport,
   redact: (text: string) => string,
+  prior: PriorDiscovery | undefined,
 ): Promise<ListingClient> {
   // ai-mcp's tools do not carry the definition as the server listed it: the title, description and
   // schema are filled in, and a tool that it cannot call is missing. The filter is the one hook
@@ -42,6 +57,8 @@ async function connectClient(
   const mcp = await createMCPClient({
     transport,
     name: appName,
+    clientOptions: { versionNegotiation: { probe: { timeoutMs: listing.probeTimeoutMs } } },
+    ...(prior && { prior }),
     toolFilter: (tool) => {
       if (defs.has(tool.name)) return false;
       defs.set(tool.name, toToolDef(tool));
@@ -81,6 +98,67 @@ async function connectClient(
     },
   };
   return client;
+}
+
+/**
+ * Whether connecting failed at ai-mcp's protocol probe (`server/discover`, spec 2026-07-28) in a
+ * way that a server of 2025 can cause: it answered, but not as a server does that knows the probe
+ * or wants a sign-in, or it never answered. `answered` tells an answer that the SDK cannot use
+ * from a request that failed, which it reports with the same code.
+ */
+function failedProbe(reason: unknown, answered: boolean): boolean {
+  // A 403 that asks for a scope: a server can want one for each method it does not know.
+  if (reason instanceof InsufficientScopeError) return true;
+  if (!(reason instanceof SdkError)) return false;
+  switch (reason.code) {
+    case SdkErrorCode.ClientHttpForbidden:
+    case SdkErrorCode.EraNegotiationFailed:
+      return answered;
+    case SdkErrorCode.RequestTimeout:
+      // The handshake after the probe has the SDK's own, longer limit.
+      return (reason.data as { timeout?: number } | undefined)?.timeout === listing.probeTimeoutMs;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Connects to a ready connection. A server that fails the protocol probe gets the 2025 handshake,
+ * which `caps.connect` always uses, on a transport of its own. Nothing remembers that beyond the
+ * client: after the server is upgraded, a remembered verdict would go unnoticed.
+ */
+async function openClient(
+  appName: string,
+  { url, fetch, authProvider, redact }: NonNullable<RuntimeConnection["transport"]>,
+  track: Track,
+): Promise<ListingClient> {
+  let answered = false;
+  const tracked = track(async (input, init: RequestInit | undefined) => {
+    answered = false; // the SDK repeats the probe after an OAuth refresh
+    const response = await fetch(input, init);
+    answered = true;
+    return response;
+  });
+  const connect = async (prior?: PriorDiscovery) => {
+    const transport = new StreamableHTTPClientTransport(new URL(url), {
+      fetch: authProvider ? authProvider.wrapFetch(tracked) : tracked,
+      ...(authProvider && { authProvider }),
+    });
+    try {
+      return await connectClient(appName, transport, redact, prior);
+    } catch (error) {
+      // ai-mcp's own message only says that connecting failed; the reason is the cause.
+      throw error instanceof MCPConnectionError ? (error.cause ?? error) : error;
+    }
+  };
+  try {
+    return await connect().catch((reason: unknown) => {
+      if (failedProbe(reason, answered)) return connect({ kind: "legacy" });
+      throw reason;
+    });
+  } catch (reason) {
+    throw toolCallFailure(reason, redact).error;
+  }
 }
 
 /**
@@ -152,20 +230,8 @@ export class LiveConnection {
       cache = new ClientCache<ListingClient>();
       caches.set(caps, cache);
     }
-    return cache.get(`${conn.connectionId}:${conn.credentialsVersion}`, async (track) => {
-      const { url, authProvider, redact } = transport;
-      const fetch = track(transport.fetch);
-      const http = new StreamableHTTPClientTransport(new URL(url), {
-        fetch: authProvider ? authProvider.wrapFetch(fetch) : fetch,
-        ...(authProvider && { authProvider }),
-      });
-      try {
-        return await connectClient(caps.config.appName, http, redact);
-      } catch (error) {
-        // ai-mcp's own message only says that connecting failed; the reason is the cause.
-        const reason = error instanceof MCPConnectionError ? error.cause : error;
-        throw toolCallFailure(reason ?? error, redact).error;
-      }
-    });
+    return cache.get(`${conn.connectionId}:${conn.credentialsVersion}`, (track) =>
+      openClient(caps.config.appName, transport, track),
+    );
   }
 }

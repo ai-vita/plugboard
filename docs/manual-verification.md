@@ -21,7 +21,7 @@ For Notion, then for Linear:
 4. Ask for a change to something that you can throw away, such as "Create a Linear issue called Plugboard test". Expected: **Approve** and **Deny** with the arguments, and no change at the vendor yet. Press **Deny**: nothing changes. Ask again and press **Approve**: the change is there.
 5. On the connector's page, press **Disconnect** next to **Your connection** and confirm, and ask the question of step 3 again. Expected: the chat shows a link to connect the vendor, and connecting there makes the question work again.
 
-If connecting works but the chat has no working tools of the vendor, look for `[plugboard] could not list the tools` in the server log. A server that answers the newer protocol's probe with 403 or a 5xx status connects on the connector's page and fails in the chat ([design/runtime.md](design/runtime.md) §2); record which server it was.
+If connecting works but the chat has no working tools of the vendor, look for `[plugboard] could not list the tools` in the server log. The chat connects in another way than the connector's page: it tries the newer protocol first ([design/runtime.md](design/runtime.md) §2). Record which server it was and the log line.
 
 ## Skills with a real model
 
