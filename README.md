@@ -2,7 +2,7 @@
 
 Give the AI agent in your app your users' tools and knowledge: remote MCP servers such as Notion or Linear, connected with OAuth or an API key, and [Agent Skills](https://agentskills.io). Plugboard is an MIT-licensed npm package that you embed in your web app, like an auth library: your users and organizations, your database, your UI. No other service holds your users' credentials.
 
-> **Status:** early. 0.1.0 is the first version with an API; if npm still gives you 0.0.x, it is not published yet. Before 1.0, a minor version can hold a breaking change, and the [changelog](packages/plugboard/CHANGELOG.md) says so. To look around first, run the [example app](examples/nextjs/README.md): `pnpm install && pnpm dev`.
+> **Status:** early. Before 1.0, a minor version can hold a breaking change, and the [changelog](packages/plugboard/CHANGELOG.md) says so. To look around first, run the [example app](examples/nextjs/README.md): `pnpm install && pnpm dev`.
 
 - **Connectors:** 36 curated remote MCP servers, search in the official MCP registry, and any https URL. The organization shares one connection, or each member connects their own account. Credentials are encrypted.
 - **Tool policy:** an admin sets each tool to Allow, Ask (a person approves each call) or Block.
