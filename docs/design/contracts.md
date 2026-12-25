@@ -136,7 +136,7 @@ All errors are `PlugboardError` instances with a stable `code`. The HTTP handler
 | `blocked_url` | 400 | SSRF policy rejected a URL ([security.md](security.md) §1) | `{ url }` (secrets redacted) |
 | `headers_required` | 400 | the server needs API-key headers and none or not all were given | `{ headers: HeaderDecl[] }` |
 | `invalid_credentials` | 400 | the server rejected the given headers | – |
-| `client_registration_required` | 409 | no OAuth client identity is possible ([auth.md](auth.md) §1.2) | `{ issuer }` |
+| `client_registration_required` | 409 | no OAuth client identity is possible, or the authorization server refused to register one ([auth.md](auth.md) §1.2) | `{ issuer }` |
 | `auth_required` | 401 | a runtime call needs a connection the user has not made, or one that needs re-authorization | `AuthRequiredDetails` |
 | `upstream_error` | 502 | the MCP server or its authorization server failed | `{ status?, message }` |
 | `too_large` | 413 | request body, skill or file size limit ([skills.md](skills.md) §6) | `{ limit }` |

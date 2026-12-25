@@ -30,8 +30,8 @@ If the origin changes later, users may have to connect again, because vendors ti
 
 ## Reverse proxies
 
-A wrong `baseURL` shows when someone connects: the vendor refuses the redirect address, or sends the browser to the wrong place. Without https, except on `localhost`, saves also fail with 403 `forbidden`, because Plugboard then has only the `Origin` header to compare with `baseURL`. Let the headers `Origin`, `Sec-Fetch-Site`, `Authorization` and `Cookie` through, and allow request bodies of 6 MB for skill uploads.
+A wrong `baseURL` shows when someone connects: the vendor refuses the redirect address, sends the browser to the wrong place, or refuses to register your app, and then the UI asks an admin for an OAuth client. Without https, except on `localhost`, saves also fail with 403 `forbidden`, because Plugboard then has only the `Origin` header to compare with `baseURL`. Let the headers `Origin`, `Sec-Fetch-Site`, `Authorization` and `Cookie` through, and allow request bodies of 6 MB for skill uploads.
 
 ## Logs
 
-Problems that do not fail a request, such as a server that could not list its tools, are logged with `console.warn` and `console.error` and start with `[plugboard]`. Logs have no credentials in them.
+Problems that the answer to a request leaves out, such as a server that could not list its tools or why a vendor refused to register your app, are logged with `console.warn` and `console.error` and start with `[plugboard]`. Logs have no credentials in them.

@@ -223,6 +223,105 @@ describe("POST /connectors/:id/connect", () => {
     });
   });
 
+  test.each([400, 401, 403, 404])(
+    "a registration refused with %i asks for a client, and connects with the one entered",
+    async (status) => {
+      const logged = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const s = await setup({
+        auth: "oauth",
+        authServer: {
+          cimd: false,
+          refuseRegistration: status,
+          preregistered: [{ clientId: "approved", clientSecret: "approved-secret" }],
+        },
+      });
+      const issuer = s.authServer?.issuer ?? "";
+      const res = await s.caps.handler(connectRequest(s, { scope: "shared" }));
+      expect(res.status).toBe(409);
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect(await res.json()).toEqual({
+        error: {
+          code: "client_registration_required",
+          message: `The authorization server refused to register an OAuth client (HTTP ${status})`,
+          details: { issuer },
+        },
+      });
+      // The server's reason is for the operator.
+      expect(logged).toHaveBeenCalledOnce();
+      expect(logged.mock.calls[0]?.[0]).toContain("Only approved clients");
+
+      await s.caps.api.connectors.setClient(users.admin as Context, {
+        id: s.connector.id,
+        issuer,
+        clientId: "approved",
+        clientSecret: "approved-secret",
+      });
+      const { location } = await callback(s, await startConnect(s));
+      expect(location.searchParams.get("plugboard")).toBe("connected");
+      expect(secretsOf(await shared(s)).client).toMatchObject({
+        kind: "preregistered",
+        client_id: "approved",
+      });
+    },
+  );
+
+  test.each([408, 425, 429, 500, 503])(
+    "a registration that fails with %i is an upstream error, not a refusal",
+    async (status) => {
+      const s = await setup({
+        auth: "oauth",
+        authServer: { cimd: false, refuseRegistration: status },
+      });
+      const res = await s.caps.handler(connectRequest(s, { scope: "shared" }));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({
+        error: {
+          code: "upstream_error",
+          details: { message: expect.stringContaining(`HTTP ${status}`) },
+        },
+      });
+    },
+  );
+
+  test("the reason of a refusal is logged on one line, without control characters", async () => {
+    const logged = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const s = await setup({ auth: "oauth", authServer: { cimd: false } });
+    const refusing = createServer((_, res) => {
+      res.writeHead(403).end("no\r\n[plugboard] forged\u001b[2J\u009b2J\u2028\u202ereversed");
+    });
+    await new Promise<void>((resolve) => refusing.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise((resolve) => refusing.close(() => resolve())));
+    const { port } = refusing.address() as { port: number };
+    (s.authServer as AuthServer).metadata.registration_endpoint =
+      `http://127.0.0.1:${port}/register`;
+    const res = await s.caps.handler(connectRequest(s, { scope: "shared" }));
+    expect(res.status).toBe(409);
+    expect(logged.mock.calls[0]?.[0]).toMatch(/: no \[plugboard\] forged \[2J 2J reversed$/);
+  });
+
+  test("a registration endpoint that cannot be reached is an upstream error", async () => {
+    const s = await setup({ auth: "oauth", authServer: { cimd: false } });
+    (s.authServer as AuthServer).metadata.registration_endpoint = "http://127.0.0.1:9/register";
+    const res = await s.caps.handler(connectRequest(s, { scope: "shared" }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ error: { code: "upstream_error" } });
+  });
+
+  test("a connection that has registered a client keeps it when new ones are refused", async () => {
+    const authServer: AuthServerOptions = { cimd: false };
+    const s = await setup({ auth: "oauth", authServer });
+    await callback(s, await startConnect(s));
+    const { client } = secretsOf(await shared(s));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    (s.authServer as AuthServer).refuseRegistration = 403;
+    const { location } = await callback(s, await startConnect(s));
+    expect(location.searchParams.get("plugboard")).toBe("connected");
+    expect(secretsOf(await shared(s)).client).toEqual(client);
+    // Another connection has none to reuse.
+    const personal = await s.caps.handler(connectRequest(s, { scope: "personal" }, "member"));
+    expect(personal.status).toBe(409);
+  });
+
   test("refuses an authorization URL that is not https or http, and sets no cookie", async () => {
     const s = await setup({ auth: "oauth" });
     (s.authServer as AuthServer).metadata.authorization_endpoint =
