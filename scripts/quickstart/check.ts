@@ -1,15 +1,24 @@
 // Follows the README's quickstart in a new Next.js app and calls the API as a user would, so that
 // the documented steps keep working (`pnpm quickstart:check`). It writes every code block of the
 // README and docs/guides whose first line is a path (`// lib/plugboard.ts`) to that path, so
-// those blocks are also type-checked and built. `app/` has what the quickstart says you need:
-// Better Auth with organizations, and a database.
+// those blocks are also type-checked and built. `app/` has the rest of what a host has already:
+// a database, the sign-in route and a model. Better Auth's configuration is the one of
+// docs/guides/host.md, with the purge.
 //
 // Needs `pnpm build:package`, `pnpm registry:build`, DATABASE_URL with an empty Postgres database,
 // and network access to npm and ui.shadcn.com. `--without-ui` leaves out the components and the .tsx blocks.
 
 import { type ExecFileSyncOptions, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -143,11 +152,24 @@ async function useTheApp() {
     const ids = catalog.items.map((entry: { id: string }) => entry.id);
     assert(ids.includes("notion"), "the catalog lacks the curated entries");
 
+    // The agent of docs/guides/agent.md gets the organization's skills. The model needs no key.
+    const content = "---\nname: greeting\ndescription: How we greet.\n---\nSay hello.\n";
+    await expectStatus(200, "POST", "/api/plugboard/skills", {
+      scope: "org",
+      files: [{ path: "SKILL.md", content }],
+    });
+    const run = { threadId: "check", runId: "1", state: {}, tools: [], context: [] };
+    const messages = [{ id: "1", role: "user", content: "Hello" }];
+    const events = await expectStatus(200, "POST", "/api/harness/run", { ...run, messages });
+    assert(events.includes("RUN_FINISHED"), `the agent did not finish: ${events}`);
+    assert(events.includes("load_skill"), `the agent was not offered the skill: ${events}`);
+
     // The tables, and the role: an owner may add a connector, another role may not.
     await expectStatus(200, "POST", "/api/plugboard/connectors", { catalogId: "notion" });
     if (withUi) {
       const page = await expectStatus(200, "GET", "/connectors");
-      assert(!page.includes("Sign in and choose"), "/connectors does not know the caller");
+      // An error in a component still answers 200, so look for what an admin must see.
+      assert(page.includes("Add a connector"), "/connectors lacks the form for an admin");
     }
     await db.query(`update member set role = 'non-admin'`);
     await expectStatus(403, "POST", "/api/plugboard/connectors", { catalogId: "linear" });
@@ -175,6 +197,9 @@ async function useTheApp() {
 }
 
 async function main() {
+  const busy = await fetch(origin).catch(() => null);
+  assert(!busy, `${origin} answers already: stop that server first`);
+
   run("pnpm", ["pack", "--pack-destination", work], { cwd: path.join(root, "packages/plugboard") });
   const tarball = readdirSync(work).find((name) => name.endsWith(".tgz"));
   assert(tarball, "pnpm pack wrote no tarball");
@@ -237,6 +262,7 @@ async function main() {
   } finally {
     server.kill();
   }
+  rmSync(work, { recursive: true }); // kept after a failure, to look at
   console.log("\nThe quickstart works.");
 }
 
