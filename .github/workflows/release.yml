@@ -1,18 +1,23 @@
 name: Release
 
-# Publishes packages/plugboard to npm at the version in its package.json, through npm
-# trusted publishing: npm trusts this workflow (repository ai-vita/plugboard, file
-# release.yml, environment `npm`) by its GitHub OIDC token, so no npm token is stored.
-# Run it by hand from the Actions tab, on main only. The `npm` environment must allow
-# deployments from main only: npm's trusted publisher matches the repository, workflow file
-# and environment, not the branch, so that rule is what stops a run from another branch.
-# Versioning and changelogs come later with the release issue (#27).
+# Publishes packages/plugboard to npm at the version in its package.json, then tags that commit
+# `v<version>` with a GitHub release, whose text is the version's changelog entry. How a version
+# is made: docs/design/repository.md, "Releases".
+#
+# npm trusts this workflow (repository ai-vita/plugboard, file release.yml, environment `npm`) by
+# its GitHub OIDC token (trusted publishing), so no npm token is stored. Run it by hand from the
+# Actions tab, on main only. The `npm` environment must allow deployments from main only: npm's
+# trusted publisher matches the repository, workflow file and environment, not the branch, so that
+# rule is what stops a run from another branch.
+#
+# If a run fails once npm has the version, use "Re-run failed jobs": npm never takes a version
+# twice, so a new run refuses it.
 
 on:
   workflow_dispatch:
     inputs:
       dry-run:
-        description: Pack and check without publishing
+        description: Check everything, with the changesets on main applied, and publish nothing
         type: boolean
         default: false
 
@@ -27,6 +32,7 @@ jobs:
   build:
     name: Check, build and pack
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.ref == 'refs/heads/main'
     # No OIDC token here: dependencies and tests run in this job, so nothing in it can
     # exchange a token for npm publish rights.
@@ -34,56 +40,99 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
-      exists: ${{ steps.version.outputs.exists }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: plugboard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
     steps:
       - uses: actions/checkout@v6
+        with:
+          # Changesets looks up the commit of each change.
+          fetch-depth: 0
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           # No dependency cache in a release build.
+
+      - name: Check that main has a version to release
+        if: ${{ !inputs.dry-run }}
+        run: |
+          version=$(node -p 'require("./packages/plugboard/package.json").version')
+          if npm view "plugboard@$version" version >/dev/null 2>&1; then
+            echo "::error::plugboard@$version is on npm already. Merge a version pull request first (docs/design/repository.md, Releases)."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version"; then
+            echo "::error::The tag v$version exists, but plugboard@$version is not on npm. Find out where the tag comes from before you release."
+            exit 1
+          fi
+          pending=$(find .changeset -name '*.md' ! -name README.md)
+          if [ -n "$pending" ]; then
+            echo "::warning::This release includes changes that its changelog lacks; they come under the next version:" $pending
+          fi
+
       - run: pnpm install --frozen-lockfile
+      - name: Apply the changesets on main (dry run only)
+        if: ${{ inputs.dry-run }}
+        run: pnpm changeset version --allow-no-changes
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm registry:build
 
-      - name: Check whether npm has this version
-        id: version
-        working-directory: packages/plugboard
+      - name: Pack, and a dry run of the publish
+        run: pnpm release:pack "$RUNNER_TEMP/release"
+      - id: version
         run: |
-          version=$(node -p 'require("./package.json").version')
+          version=$(node -p 'require("./packages/plugboard/package.json").version')
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if npm view "plugboard@$version" version >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Always pack and check, so a dry run tests the package even when npm has the version.
-      - name: Pack
-        working-directory: packages/plugboard
-        run: |
-          pnpm publish --access public --no-git-checks --dry-run
-          pnpm pack --pack-destination "$RUNNER_TEMP/package"
-
-      - uses: actions/upload-artifact@v4
+      # Before the quickstart, which installs and runs packages that no lockfile pins: they must not
+      # be able to change what is published. The publish job still waits for the quickstart.
+      - uses: actions/upload-artifact@v7
         with:
           name: package
-          path: ${{ runner.temp }}/package/*.tgz
+          path: ${{ runner.temp }}/release/package
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: ${{ runner.temp }}/release/notes
           if-no-files-found: error
 
-      - name: Warn when the version is already on npm
-        if: ${{ !inputs.dry-run && steps.version.outputs.exists == 'true' }}
+      - name: The quickstart, with the packed tarball
+        env:
+          DATABASE_URL: postgres://postgres:plugboard@127.0.0.1:5432/postgres
+          VERSION: ${{ steps.version.outputs.version }}
+        run: pnpm quickstart:check --package "$RUNNER_TEMP/release/package/plugboard-$VERSION.tgz"
+
+      - name: Summary of the dry run
+        if: ${{ inputs.dry-run }}
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: echo "::warning::plugboard@$VERSION is already on npm; bump the version to publish."
+        run: |
+          {
+            echo "Dry run of plugboard@$VERSION passed. Nothing was published."
+            echo
+            cat "$RUNNER_TEMP/release/notes/notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Publish plugboard to npm
     needs: build
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run && needs.build.outputs.exists == 'false' }}
+    timeout-minutes: 10
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run }}
     environment: npm
     permissions:
       id-token: write # npm trusted publishing (OIDC)
@@ -94,17 +143,49 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package
           path: package
-      # npm exchanges this job's OIDC token for a short-lived publish token, and turns on
-      # provenance by itself once the repository is public. --loglevel verbose shows why OIDC
+      # An exact npm, because it runs where the OIDC token is; scripts/release/pack.ts has the same
+      # one and fails when they differ. npm exchanges the token for a short-lived publish token,
+      # and adds provenance by itself for a public repository. --loglevel verbose shows why OIDC
       # failed, which npm otherwise reports only as "requires you to be logged in". The ./ keeps
       # npm from reading `package/…` as a GitHub owner/repo shorthand.
       - name: Publish
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          npx --yes npm@12 publish ./package/plugboard-*.tgz --access public --loglevel verbose
-          echo "Published plugboard@$VERSION." >> "$GITHUB_STEP_SUMMARY"
+          tarball="./package/plugboard-$VERSION.tgz"
+          # npm can take the tarball and the job still fail, for example when the connection drops.
+          # A re-run then has nothing to publish, and passes so that the tag job can run.
+          integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+          published=$(npm view "plugboard@$VERSION" dist.integrity 2>/dev/null || true)
+          if [ "$published" = "$integrity" ]; then
+            echo "::notice::npm has this tarball of plugboard@$VERSION already."
+          else
+            npx --yes npm@12.2.3 publish "$tarball" --access public --loglevel verbose
+          fi
+          echo "Published [plugboard@$VERSION](https://www.npmjs.com/package/plugboard/v/$VERSION)." >> "$GITHUB_STEP_SUMMARY"
+
+  tag:
+    name: Tag and GitHub release
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the tag and the release
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+          path: notes
+      # The tag is also the stable address of the UI components of this version:
+      # `npx shadcn add ai-vita/plugboard/<item>#v<version>`.
+      - name: Tag the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --notes-file notes/notes.md

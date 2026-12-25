@@ -17,6 +17,7 @@
     "registry:build": "pnpm --filter @ai-vita/plugboard-registry registry:build",
     "dev": "pnpm build:package && pnpm --filter @ai-vita/plugboard-example dev",
     "quickstart:check": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/quickstart/check.ts",
+    "release:pack": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/release/pack.ts",
     "e2e": "pnpm build:package && pnpm --filter @ai-vita/plugboard-example e2e",
     "catalog:check": "pnpm --filter plugboard catalog:check"
   },
