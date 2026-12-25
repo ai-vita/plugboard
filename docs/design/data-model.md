@@ -58,7 +58,7 @@ One set of credentials for a connector: the organization's shared connection, or
 | `name` | varchar(64) | from `SKILL.md` frontmatter, lowercase ([skills.md](skills.md) §1), so uniqueness is the same on both databases |
 | `description` | varchar(1024) | from frontmatter |
 | `source` | json | `{ type: "github", repo: "owner/name", path: string, ref: string, commit: string } \| { type: "upload" } \| { type: "authored" }` |
-| `revision` | int | odd = settled, even = being changed ([skills.md](skills.md) §4); a new skill settles at 1 and each content change adds 2 |
+| `revision` | int | odd = settled, even = being changed ([skills.md](skills.md) §4); a new skill settles at 1 and each content change adds 2, or more when it took long or failed |
 | `size_bytes` | int | total of all files |
 | `enabled` | boolean | default true; an admin can disable an organization skill |
 | `created_by` | varchar(255) | |

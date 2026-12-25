@@ -404,7 +404,7 @@ describe("updates", () => {
     expect(await store.skills.get("org_a", id)).toMatchObject({
       name: "pdf-tools",
       source,
-      revision: 3,
+      revision: 5,
     });
   });
 

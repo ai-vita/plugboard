@@ -3,8 +3,9 @@
 // `revision` stands in for one: odd when the skill is settled, even while a change is made. A
 // change takes the skill by moving it from the revision that it was planned on to the next even
 // one, in one compare-and-swap, and settles it under the next odd one. So nothing else can change
-// between the checks of a change and its writes, and a reader that caches by revision never keeps
-// half-changed content under a settled revision.
+// between the checks of a change and its writes, and a reader that caches by revision does not keep
+// half-changed content. The exception is a file operation that hangs until its change has lost the
+// skill and then still happens.
 
 import { isPlugboardError, PlugboardError } from "./errors.ts";
 import type { ModuleDeps } from "./module.ts";
@@ -19,24 +20,33 @@ export const CHANGE_LEASE_MS = 120_000;
 /** A long change renews its hold this often, between two files. */
 const RENEW_MS = 30_000;
 
-/** The `revision` of a skill whose first files are being written; it settles at 1. */
+/** The `revision` of a skill whose first files are being written; it settles at the next odd one. */
 export const NEW_SKILL_REVISION = 0;
 
-async function isBeingChanged(store: Store, skill: Skill): Promise<boolean> {
-  if (skill.revision % 2 !== 0) return false;
-  // Read again: the change may have renewed its hold, which keeps the revision, since `skill` was
-  // loaded.
-  const now = await store.skills.get(skill.orgId, skill.id);
-  return now !== null && Date.now() - now.updatedAt.getTime() < CHANGE_LEASE_MS;
+/**
+ * Refuses a change of a skill that is being changed (`conflict`). Checks that read the skill's
+ * files come after this, or they would judge half-changed ones.
+ */
+export function assertNotBeingChanged(skill: Skill): void {
+  if (skill.revision % 2 === 0 && Date.now() - skill.updatedAt.getTime() < CHANGE_LEASE_MS) {
+    throw new PlugboardError("conflict", "The skill is being changed; try again in a moment");
+  }
 }
+
+/** The even revision after `revision`: a change is being made, and no older plan holds. */
+const nextEven = (revision: number) => revision + (revision % 2 === 0 ? 2 : 1);
 
 /** The hold on a skill whose row, as given, has an even revision. */
 export function holdSkill(store: Store, row: Skill) {
-  const update = (patch: SkillPatch) => store.skills.update(row.orgId, row.id, patch, row.revision);
+  let { revision } = row;
   let renewedAt = Date.now();
-  /** `conflict` when another change took the skill over, `not_found` when it was deleted. */
+  const update = (patch: SkillPatch) => store.skills.update(row.orgId, row.id, patch, revision);
+  /**
+   * `conflict` when another change took the skill over, `not_found` when it was deleted. Takes a
+   * new revision, so a change that was about to take the skill over is refused.
+   */
   async function renew(): Promise<void> {
-    await update({});
+    ({ revision } = await update({ revision: nextEven(revision) }));
     renewedAt = Date.now();
   }
   return {
@@ -44,7 +54,7 @@ export function holdSkill(store: Store, row: Skill) {
     async renewIfDue(): Promise<void> {
       if (Date.now() - renewedAt >= RENEW_MS) await renew();
     },
-    settle: (patch: SkillPatch = {}) => update({ ...patch, revision: row.revision + 1 }),
+    settle: (patch: SkillPatch = {}) => update({ ...patch, revision: revision + 1 }),
   };
 }
 
@@ -70,9 +80,7 @@ export async function changeSkillFiles(
   skill: Skill,
   { patch, files, source }: SkillChange,
 ): Promise<Skill> {
-  if (await isBeingChanged(store, skill)) {
-    throw new PlugboardError("conflict", "The skill is being changed; try again in a moment");
-  }
+  assertNotBeingChanged(skill);
   const { skillFiles } = config;
   const before = new Map<string, Uint8Array>();
   for (const path of files.keys()) {
@@ -80,12 +88,10 @@ export async function changeSkillFiles(
     if (content) before.set(path, content);
   }
 
-  // From an even revision, which an abandoned change left, to the next even one.
-  const revision = skill.revision + (skill.revision % 2 === 0 ? 2 : 1);
   const row = await store.skills.update(
     skill.orgId,
     skill.id,
-    { ...patch, revision },
+    { ...patch, revision: nextEven(skill.revision) },
     skill.revision,
   );
   const ref = skillRef(row);

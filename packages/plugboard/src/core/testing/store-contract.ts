@@ -496,12 +496,12 @@ export function runStoreContractTests(makeStore: () => Store | Promise<Store>): 
       expect(await store.skills.get(ORG_A, s.id)).toEqual(winner);
     });
 
-    test("an empty patch still sets updatedAt", async () => {
+    test("an update sets updatedAt", async () => {
       const s = await store.skills.create(skillRow());
       await new Promise((resolve) => setTimeout(resolve, 5));
-      const touched = await store.skills.update(ORG_A, s.id, {}, 1);
-      expect(touched.updatedAt.getTime()).toBeGreaterThan(s.updatedAt.getTime());
-      expect(touched).toEqual({ ...s, updatedAt: touched.updatedAt });
+      const updated = await store.skills.update(ORG_A, s.id, { revision: 2 }, 1);
+      expect(updated.updatedAt.getTime()).toBeGreaterThan(s.updatedAt.getTime());
+      expect(updated).toEqual({ ...s, revision: 2, updatedAt: updated.updatedAt });
     });
   });
 

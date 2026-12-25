@@ -4,7 +4,7 @@
 
 import { isMap, isScalar, parseDocument, type YAMLMap } from "yaml";
 import { z } from "zod";
-import { PlugboardError } from "./errors.ts";
+import { isPlugboardError, PlugboardError } from "./errors.ts";
 import type { ModuleDeps } from "./module.ts";
 import { holdSkill, NEW_SKILL_REVISION } from "./skill-change.ts";
 import { skillRef } from "./store.ts";
@@ -376,9 +376,17 @@ export async function createSkillFromFiles(
     }
     return await hold.settle();
   } catch (error) {
-    // Row first, as in a delete, so a leftover row never points at missing files.
-    await deps.store.skills.delete(skill.orgId, skill.id).catch(() => {});
-    await deps.config.skillFiles.delete(ref).catch(() => {});
+    const { store, config } = deps;
+    try {
+      // Fails when the skill is no longer this call's to remove: another change took it over, or
+      // it is settled after all and only the answer was lost.
+      await hold.renew();
+      // Row first, as in a delete, so a leftover row never points at missing files.
+      await store.skills.delete(skill.orgId, skill.id).catch(() => {});
+      await config.skillFiles.delete(ref).catch(() => {});
+    } catch (lost) {
+      if (isPlugboardError(lost, "not_found")) await config.skillFiles.delete(ref).catch(() => {});
+    }
     throw error;
   }
 }

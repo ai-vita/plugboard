@@ -6,6 +6,7 @@ import { PlugboardError } from "../errors.ts";
 import type { Module, ModuleDeps } from "../module.ts";
 import { createSkillAccess } from "../skill-access.ts";
 import { findSkillDir, invalidInput, readTarballDir, readZip } from "../skill-archive.ts";
+import { assertNotBeingChanged } from "../skill-change.ts";
 import {
   type GitHubSkillTarget,
   type GitHubTarget,
@@ -80,6 +81,7 @@ export const skillSourcesModule: Module = {
         async applyUpdate(ctx, input) {
           const skill = await loadForManage(ctx, input.id);
           const source = githubSource(skill);
+          assertNotBeingChanged(skill); // before the download
           const commit = await resolveCommit(deps, source);
           if (commit === source.commit) return toSkillView(skill);
           const files = await downloadSkill(deps, source, commit, source.path);

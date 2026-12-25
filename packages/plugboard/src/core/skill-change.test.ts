@@ -88,9 +88,10 @@ describe("two changes at once", () => {
     const stop = stopAt("b.md");
     const first = write(id, "b.md", "b");
     await stop.reached;
-    // Even: being changed. The same path, a clash with it, and an unrelated file.
+    // Even: being changed. That comes before any other reason to refuse, since the files that
+    // the reason would rest on may still go back.
     expect(await row(id)).toMatchObject({ revision: 2 });
-    for (const path of ["b.md", "b.md/c.md", "SKILL.md"]) {
+    for (const path of ["b.md", "a.md/c.md", "SKILL.md"]) {
       await expect(write(id, path, skillMd("two"))).rejects.toMatchObject({ code: "conflict" });
     }
     await expect(caps.api.skills.deleteFile(admin, { id, path: "a.md" })).rejects.toMatchObject({
@@ -169,23 +170,58 @@ describe("a change that stops halfway", () => {
       const age = Date.now() - ((await row(id))?.updatedAt.getTime() as number);
       expect(age).toBeLessThan(CHANGE_LEASE_MS);
     };
-    expect(await create("long", files)).toMatchObject({ revision: 1 });
+    const { revision } = await create("long", files);
+    expect(revision % 2).toBe(1);
     expect(Object.keys(await filesOf(id))).toHaveLength(11);
   });
 
-  test("a hold that was renewed after the skill was loaded still counts", async () => {
-    const { id } = await create("renewed");
-    const stop = stopAt("a.md");
-    const writing = write(id, "a.md", "a");
-    await stop.reached;
-    const loaded = await row(id);
+  test("a hold that is renewed just before it is taken over stays", async () => {
+    const first = stopAt("a.md");
+    const creating = create("alive", { "a.md": "a", "b.md": "b" });
+    await first.reached;
+    const id = (await store.skills.list("org_a", null))[0]?.id as string;
     vi.setSystemTime(Date.now() + CHANGE_LEASE_MS);
-    await store.skills.update("org_a", id, {}, 2); // what the change does between two files
-    const get = vi.spyOn(store.skills, "get").mockResolvedValueOnce(loaded);
-    await expect(write(id, "b.md", "b")).rejects.toMatchObject({ code: "conflict" });
-    get.mockRestore();
+    // The other change finds the hold expired and reads the file it wants to replace. Meanwhile
+    // the first one wakes up and goes on.
+    let second = first;
+    const read = store.skillFiles.read;
+    vi.spyOn(store.skillFiles, "read").mockImplementationOnce(async (...args) => {
+      second = stopAt("b.md");
+      first.go();
+      await second.reached;
+      return read(...args);
+    });
+    await expect(write(id, "mine.md", "mine")).rejects.toMatchObject({ code: "conflict" });
+    second.go();
+    const { sizeBytes } = await creating;
+    const files = await filesOf(id);
+    expect(Object.keys(files)).toEqual(["SKILL.md", "a.md", "b.md"]);
+    expect(sizeBytes).toBe(Object.values(files).join("").length);
+  });
+
+  test("a slow creation that lost the skill does not delete what someone else saved", async () => {
+    const stop = stopAt("b.md");
+    const creating = create("slow", { "b.md": "b" });
+    await stop.reached;
+    const id = (await store.skills.list("org_a", null))[0]?.id as string;
+    vi.setSystemTime(Date.now() + CHANGE_LEASE_MS);
+    await write(id, "mine.md", "mine");
+    const settled = await row(id);
     stop.go();
-    await writing;
+    await expect(creating).rejects.toMatchObject({ code: "conflict" });
+    expect(await row(id)).toEqual(settled);
+    expect(await filesOf(id)).toMatchObject({ "mine.md": "mine" });
+  });
+
+  test("a creation that was deleted meanwhile leaves no files", async () => {
+    const stop = stopAt("b.md");
+    const creating = create("gone", { "b.md": "b" });
+    await stop.reached;
+    const id = (await store.skills.list("org_a", null))[0]?.id as string;
+    await caps.api.skills.delete(admin, { id });
+    stop.go();
+    await expect(creating).rejects.toMatchObject({ code: "not_found" });
+    expect(await filesOf(id)).toEqual({});
   });
 });
 
@@ -206,11 +242,10 @@ describe("a change that fails", () => {
         throw new Error("drive is down");
       };
       await expect(change()).rejects.toThrow("drive is down");
-      expect(await row(id)).toEqual({
-        ...old,
-        revision: revision + 2,
-        updatedAt: expect.any(Date),
-      });
+      const now = (await row(id)) as { revision: number };
+      expect(now).toEqual({ ...old, revision: now.revision, updatedAt: expect.any(Date) });
+      expect(now.revision).toBeGreaterThan(revision);
+      expect(now.revision % 2).toBe(1);
       expect(await filesOf(id)).toEqual(files);
     }
   });
@@ -227,7 +262,7 @@ describe("a change that fails", () => {
     });
     await expect(write(id, "a.md", "b")).rejects.toThrow("connection lost");
     expect(await filesOf(id)).toMatchObject({ "a.md": "a" });
-    expect(await row(id)).toMatchObject({ revision: 3 });
+    expect(await row(id)).toMatchObject({ revision: 5, sizeBytes: skillMd("steady").length + 1 });
   });
 
   test("nothing is undone when the row was settled but the answer was lost", async () => {
@@ -255,10 +290,10 @@ describe("a change that fails", () => {
     // Settled, so the member can go on: writing SKILL.md again makes the two agree.
     expect(await row(id)).toMatchObject({
       name: "new",
-      revision: 3,
+      revision: 5,
       sizeBytes: skillMd("old").length,
     });
     await write(id, "SKILL.md", skillMd("newer"));
-    expect(await row(id)).toMatchObject({ name: "newer", revision: 5 });
+    expect(await row(id)).toMatchObject({ name: "newer", revision: 7 });
   });
 });

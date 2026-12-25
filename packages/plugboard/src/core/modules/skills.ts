@@ -6,7 +6,7 @@
 import { PlugboardError } from "../errors.ts";
 import type { Module } from "../module.ts";
 import { createSkillAccess } from "../skill-access.ts";
-import { changeSkillFiles } from "../skill-change.ts";
+import { assertNotBeingChanged, changeSkillFiles } from "../skill-change.ts";
 import {
   assertSkillPath,
   createSkillFromFiles,
@@ -86,6 +86,7 @@ export const skillsModule: Module = {
 
         async writeFile(ctx, input) {
           const skill = await loadForManage(ctx, input.id);
+          assertNotBeingChanged(skill);
           assertSkillPath(input.path);
           if (input.content.byteLength > SKILL_LIMITS.fileBytes) {
             throw new PlugboardError("too_large", `${input.path} is larger than 1 MB`, {
@@ -138,6 +139,7 @@ export const skillsModule: Module = {
 
         async deleteFile(ctx, input) {
           const skill = await loadForManage(ctx, input.id);
+          assertNotBeingChanged(skill);
           assertSkillPath(input.path);
           if (input.path === SKILL_MD) throw invalidPath(`${SKILL_MD} cannot be deleted`);
           const files = await config.skillFiles.list(skillRef(skill));
