@@ -1,6 +1,6 @@
 # UI components
 
-Plugboard's components come through a [shadcn](https://ui.shadcn.com) registry: the command copies their source into your app, and they use your own buttons, cards and colors. You need a project with shadcn set up (`npx shadcn init`), and `plugboard` 0.1.0 or newer, because the placeholder versions on npm have no `plugboard/react`.
+Plugboard's components come through a [shadcn](https://ui.shadcn.com) registry: the command copies their source into your app, and they use your own buttons, cards and colors. You need a project with shadcn set up (`npx shadcn init`), and `plugboard` 0.1.0 or newer.
 
 ```sh
 npx shadcn add ai-vita/plugboard/plugboard-connector-catalog ai-vita/plugboard/plugboard-connector-detail

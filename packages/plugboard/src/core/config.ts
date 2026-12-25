@@ -39,7 +39,7 @@ export interface PlugboardConfig {
   };
   /** Pre-registered OAuth clients by issuer. */
   clients?: Record<string, { clientId: string; clientSecret?: string }>;
-  /** Default both true; Vita sets personal: false. */
+  /** Which connections members can make. Default both true. */
   connectionModes?: { shared?: boolean; personal?: boolean };
   /** Default enabled, https://registry.modelcontextprotocol.io. */
   registry?: { enabled?: boolean; url?: string };
