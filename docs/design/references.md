@@ -7,7 +7,7 @@
 - MCP spec 2026-07-28, client registration: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration
 - MCP registry, remote servers: https://modelcontextprotocol.io/registry/remote-servers
 - Agent Skills specification: https://agentskills.io/specification
-- TanStack AI: `@tanstack/ai-mcp` 1.5.0, `@tanstack/ai-skills` 1.0.8, `@tanstack/ai-harness` 0.9.0. MCP TypeScript SDK `@modelcontextprotocol/client` 2.6.0.
+- TanStack AI: `@tanstack/ai-mcp` 1.5.2, `@tanstack/ai-skills` 1.0.9, `@tanstack/ai-harness` 0.10.0. MCP TypeScript SDK `@modelcontextprotocol/client` 2.6.0.
 - Mastra MCP auth: https://mastra.ai/docs/guides/mcp-authentication-authorization
 - mcp-use auth: https://docs.mcp-use.com/typescript/client/authentication
 - Metorial: https://github.com/metorial/metorial

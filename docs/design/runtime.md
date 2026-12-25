@@ -44,7 +44,7 @@ interface RuntimeConnection {
 
 ## 2. Harness plugin
 
-`plugboardPlugin(caps, options?)` from `plugboard/tanstack-ai`, built on `@tanstack/ai-harness` 0.9.0, `@tanstack/ai-mcp` 1.5.0 and `@tanstack/ai-skills` 1.0.8.
+`plugboardPlugin(caps, options?)` from `plugboard/tanstack-ai`, built on `@tanstack/ai-harness` 0.10.0, `@tanstack/ai-mcp` 1.5.2 and `@tanstack/ai-skills` 1.0.9.
 
 One harness session can be advanced by different members (a Vita task thread), so the plugin resolves everything per turn, never per session. It is a plugin with `lifetime: "turn"`: the harness runs its `setup(ctx)` for each turn, with `ctx.turn` set.
 
@@ -68,7 +68,7 @@ One harness session can be advanced by different members (a Vita task thread), s
   - A store failure while listing skills fails the turn like one in `caps.runtime`. Skill tools need no approval and are not reported to `onToolCall`, which is about connectors.
   - One chat has room for one `withSkills` (the last one replaces the others), and it refuses a model tool with provider-hosted skills. A host that has either passes `skills: false`; with its own `withSkills`, it adds `skillSource(caps, …)` to that one's sources.
 
-These hook names are confirmed against the ai-harness 0.9.0 typings.
+These hook names are confirmed against the ai-harness 0.10.0 typings. From 0.9 to 0.10 nothing that the plugin uses changed; the releases of ai-mcp and ai-skills that go with it differ only in the versions of `ai` and the harness they accept.
 
 Required tests: two turns of one session by two users get each user's own personal connection and skills; Block tools are absent; Ask tools need approval; an unconnected personal connector publishes `harness.auth_required` with the connector slug; `onToolCall` is called with `via: "harness"`.
 
