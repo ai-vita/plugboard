@@ -71,6 +71,9 @@ export interface WriteSkillFileOptions {
    * not that any more, nothing is written: the call rejects with `conflict` (status 0) and
    * `useSkillFile` has the new text. The file is read again first, and the server writes only if
    * the skill did not change since; when it did, but not in this file, the call tries again.
+   *
+   * Without it the last write to arrive wins, and one that had to wait for another change arrives
+   * later: await each call before the next one of the same file.
    */
   base?: string | null;
 }

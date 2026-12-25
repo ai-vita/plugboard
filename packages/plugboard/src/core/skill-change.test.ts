@@ -111,6 +111,23 @@ describe("two changes at once", () => {
     });
   });
 
+  test("a file that a change just removed is refused as being changed, not as missing", async () => {
+    const { id } = await create("one", { "a.md": "a" });
+    let second: Promise<void> | undefined;
+    const update = store.skills.update;
+    const spy = vi.spyOn(store.skills, "update").mockImplementation(async (...args) => {
+      if (args[2].revision === 3) {
+        spy.mockImplementation(update);
+        expect(await filesOf(id)).not.toHaveProperty(["a.md"]);
+        second = caps.api.skills.deleteFile(admin, { id, path: "a.md" });
+        await expect(second).rejects.toMatchObject({ code: "conflict" });
+      }
+      return update(...args);
+    });
+    await caps.api.skills.deleteFile(admin, { id, path: "a.md" });
+    expect(second).toBeDefined();
+  });
+
   test("a new skill cannot be changed until its files are there", async () => {
     const stop = stopAt("b.md");
     const creating = create("new", { "b.md": "b" });

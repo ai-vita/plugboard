@@ -518,6 +518,26 @@ describe("updates", () => {
     expect(await filesOf(id)).toEqual({});
   });
 
+  test("an update during an edit is refused before anything is asked of GitHub", async () => {
+    const db = dbSkillFiles(store);
+    let during: (() => Promise<unknown>) | undefined;
+    const c = caps({
+      skillFiles: {
+        ...db,
+        async write(skill, path, content) {
+          await during?.();
+          await db.write(skill, path, content);
+        },
+      },
+    });
+    const { id } = await c.api.skills.install(admin, install);
+    github.requests.length = 0;
+    during = () =>
+      expect(c.api.skills.applyUpdate(admin, { id })).rejects.toMatchObject({ code: "conflict" });
+    await c.api.skills.writeFile(admin, { id, path: "old.md", content: new Uint8Array([1]) });
+    expect(github.requests).toEqual([]);
+  });
+
   test("only GitHub skills update; another member's skill is not_found", async () => {
     const c = caps();
     const authored = await c.api.skills.create(admin, {

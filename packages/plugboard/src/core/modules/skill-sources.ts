@@ -80,8 +80,9 @@ export const skillSourcesModule: Module = {
 
         async applyUpdate(ctx, input) {
           const skill = await loadForManage(ctx, input.id);
+          // First: an edit that is still being made has already set the source to `authored`.
+          assertNotBeingChanged(skill);
           const source = githubSource(skill);
-          assertNotBeingChanged(skill); // before the download
           const commit = await resolveCommit(deps, source);
           if (commit === source.commit) return toSkillView(skill);
           const files = await downloadSkill(deps, source, commit, source.path);

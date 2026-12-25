@@ -210,6 +210,8 @@ describe("useSkillMutations", () => {
     });
     expect(result.current.file.data?.text).toBe("theirs");
     expect(skills.files.skl_1?.["SKILL.md"]).toBe("theirs");
+    // One load, one read before each of the two tries, and no third try.
+    expect(count("skills.readFile")).toBe(3);
   });
 
   test("a change of another file does not stop the write", async () => {

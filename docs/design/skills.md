@@ -58,10 +58,10 @@ Files belong to the skill's `id`. `name` is the skill's current name when the ca
 **One change at a time.** No transaction can cover the row and a host's `SkillFiles`, so `revision` guards a skill's content. It is odd when the skill is settled and even while a change is made:
 
 1. A change loads the row, refuses an even revision (`conflict`, "being changed"), reads the files and checks the limits.
-2. It takes the skill: `skills.update` with `expectedRevision` moves the row from the revision it loaded to the next even one, together with the new name, description and size. If anything changed since step 1, this is `conflict` and nothing was written.
+2. It takes the skill: `skills.update` with `expectedRevision` moves the row from the revision it loaded to the next even one, together with the new name, description and size, and `authored` for an edited GitHub skill (§5). If the content changed since step 1, this is `conflict` and nothing was written.
 3. It changes the files, and settles the skill under the next odd revision. A failed change puts the files and the row back first, as far as the storage lets it, and settles too.
 
-So a file `PUT`, a file `DELETE`, an update from GitHub and the writing of a new skill (revision 0, then 1) do not overlap, the limits of §6 hold for parallel requests, and a refused caller tries again. Turning a skill on or off and deleting it need no hold. A reader may cache by `revision`, because a change always ends under a new one.
+So a file `PUT`, a file `DELETE`, an update from GitHub and the writing of a new skill (revision 0, then 1, or a later odd one when it took long) do not overlap, the limits of §6 hold for parallel requests, and a refused caller tries again. Turning a skill on or off and deleting it need no hold. A reader may cache by `revision`, because a change always ends under a new one.
 
 **Holds.** A change whose process died leaves an even revision. A hold therefore ends two minutes after the row's `updated_at`; then the next change takes over. A long change renews its hold between files, by moving to the next even revision, so that nobody who found the hold expired just before can still take the skill. Turning a skill on or off also sets `updated_at`, so it restarts the two minutes. What this leaves:
 
@@ -69,6 +69,7 @@ So a file `PUT`, a file `DELETE`, an update from GitHub and the writing of a new
 - A single file operation of more than about 90 seconds can cost a change its hold. The change then ends as `conflict` and undoes nothing, a new skill included. If that operation still happens after another change took over, it replaces what that one wrote; only `SkillFiles` itself could prevent this.
 - If a file cannot be put back, or another skill took the old name while a rename is undone, the row and the files disagree until the file is written again.
 - When only the answer to the last step of a creation is lost, the caller gets the error and the skill stays.
+- When the store fails while a hold is renewed, or while a failed change starts to undo, the change can no longer tell whether the skill is its own and undoes nothing. The files are then half changed, or a new skill incomplete, until someone writes them again or deletes the skill. This takes a change of more than 30 seconds, or two failures in a row.
 
 `src/core/skill-change.ts` implements this.
 
