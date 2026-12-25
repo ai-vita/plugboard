@@ -75,16 +75,29 @@ export interface WriteSkillFileOptions {
   base?: string | null;
 }
 
-/** Tries of a write with a `base` while others keep changing the skill, and the first pause. */
-const WRITE_TRIES = 5;
-const WRITE_PAUSE_MS = 100;
+/** Tries of a file change while others change the skill, and the first pause; about 1.5 s. */
+const CHANGE_TRIES = 5;
+const CHANGE_PAUSE_MS = 100;
 
 /** The server's `conflict` for a change that lost to another one; a taken name has a `field`. */
 function lostToAnotherChange(error: unknown): boolean {
   return (
     isPlugboardClientError(error, "conflict") &&
+    error.status !== 0 &&
     (error.details as { field?: string } | undefined)?.field === undefined
   );
+}
+
+/** A skill takes one change at a time (skills.md §4), so a refused one is tried again. */
+async function whenFree(change: () => Promise<void>): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await change();
+    } catch (error) {
+      if (tries === CHANGE_TRIES || !lostToAnotherChange(error)) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, CHANGE_PAUSE_MS * 2 ** (tries - 1)));
+  }
 }
 
 function conflictMessage(path: string, base: string | null, current: unknown): string {
@@ -156,21 +169,14 @@ export function useSkillMutations(): SkillMutations {
     /** Writes the file while it still is `base`. */
     async function writeOver(id: string, path: string, body: Uint8Array, base: string | null) {
       const key = skillFilePath(id, path);
-      for (let tries = 1; ; tries++) {
-        // The revision before the file: a change between the two makes the PUT fail.
-        const { revision } = await client.request<SkillDetail>("GET", skillPath(id));
-        const current = await readIfExists(key);
-        if (current ? current.text !== base || base === null : base !== null) {
-          if (current) cache.set(key, current);
-          throw new PlugboardClientError("conflict", conflictMessage(path, base, current), 0);
-        }
-        try {
-          return await client.request<void>("PUT", `${key}${queryString({ revision })}`, { body });
-        } catch (error) {
-          if (tries === WRITE_TRIES || !lostToAnotherChange(error)) throw error;
-        }
-        await new Promise((resolve) => setTimeout(resolve, WRITE_PAUSE_MS * 2 ** (tries - 1)));
+      // The revision before the file: a change between the two makes the PUT fail.
+      const { revision } = await client.request<SkillDetail>("GET", skillPath(id));
+      const current = await readIfExists(key);
+      if (current ? current.text !== base || base === null : base !== null) {
+        if (current) cache.set(key, current);
+        throw new PlugboardClientError("conflict", conflictMessage(path, base, current), 0);
       }
+      await client.request<void>("PUT", `${key}${queryString({ revision })}`, { body });
     }
 
     return {
@@ -189,12 +195,15 @@ export function useSkillMutations(): SkillMutations {
         change(id, async () => {
           const body = typeof content === "string" ? new TextEncoder().encode(content) : content;
           const key = skillFilePath(id, path);
-          if (base === undefined) await client.request<void>("PUT", key, { body });
-          else await writeOver(id, path, body, base);
+          await whenFree(() =>
+            base === undefined
+              ? client.request<void>("PUT", key, { body })
+              : writeOver(id, path, body, base),
+          );
           cache.set(key, skillFileContent(body));
         }),
       deleteFile: (id, path) =>
-        change(id, () => client.request<void>("DELETE", skillFilePath(id, path))),
+        change(id, () => whenFree(() => client.request<void>("DELETE", skillFilePath(id, path)))),
       checkUpdate: (id) =>
         run(() => client.request<SkillUpdateCheck>("GET", routePath("/skills/:id/update", { id }))),
       applyUpdate: (id) =>

@@ -223,6 +223,25 @@ describe("useSkillMutations", () => {
     expect(count("skills.writeFile")).toBe(3);
   });
 
+  test("a delete, or a write without a base, waits for another change to finish", async () => {
+    const { result } = await loaded();
+    const { "skills.writeFile": write, "skills.deleteFile": remove } = skills.handlers;
+    let busy = 2;
+    const whenDone =
+      (handler: typeof write) => (input: Parameters<NonNullable<typeof write>>[0]) => {
+        if (busy-- > 0) throw new PlugboardError("conflict", "The skill is being changed");
+        return handler?.(input);
+      };
+    api.on({ "skills.writeFile": whenDone(write), "skills.deleteFile": whenDone(remove) });
+    await act(() => result.current.mutations.deleteFile("skl_1", "references/style.md"));
+    busy = 1;
+    await act(() => result.current.mutations.writeFile("skl_1", "SKILL.md", "mine"));
+    expect(skills.files.skl_1).toEqual({
+      "SKILL.md": new TextEncoder().encode("mine"),
+    });
+    expect([count("skills.deleteFile"), count("skills.writeFile")]).toEqual([3, 2]);
+  });
+
   test("the write gives up while the skill keeps changing, and a taken name at once", async () => {
     const { result } = await loaded();
     const write = () =>
