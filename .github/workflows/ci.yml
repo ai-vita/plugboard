@@ -61,6 +61,37 @@ jobs:
             examples/nextjs/test-results
           retention-days: 7
 
+  quickstart:
+    name: Quickstart in a new Next.js app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: plugboard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DATABASE_URL: postgres://postgres:plugboard@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:package
+      - run: pnpm registry:build
+      # Follows README.md and docs/guides with the packed package, outside the workspace.
+      - run: pnpm quickstart:check
+
   mysql:
     name: Drizzle tests on MySQL 8
     runs-on: ubuntu-latest

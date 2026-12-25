@@ -29,15 +29,16 @@ export const caps = plugboard({
   async getContext(req) {                      // users, orgs and roles come from the host
     const s = await auth.api.getSession({ headers: req.headers });
     const orgId = s?.session.activeOrganizationId;
-    if (!s || !orgId) return null;
-    const member = await auth.api.getActiveMember({ headers: req.headers });
-    return { userId: s.user.id, orgId, role: member?.role === "member" ? "member" : "admin" };
+    if (!orgId) return null;
+    const member = await auth.api.getActiveMember({ headers: req.headers }).catch(() => null);
+    if (!member) return null;                  // the session's organization can be stale
+    const admin = member.role.split(",").some((r) => r === "owner" || r === "admin");
+    return { userId: s.user.id, orgId, role: admin ? "admin" : "member" };
   },
 });
 
 // app/api/plugboard/[...all]/route.ts
 import { caps } from "@/lib/plugboard";
-export const runtime = "nodejs";
 export const { GET, POST, PUT, PATCH, DELETE } = caps.handlers;
 
 // the agent
@@ -46,6 +47,10 @@ defineHarness({ plugins: () => [plugboardPlugin(caps)] /* … */ });
 ```
 
 The gateway is served by the same handler at `${baseURL}/api/plugboard/mcp` ([gateway.md](gateway.md)).
+
+- The role is `admin` only for the roles that say so. Better Auth stores several roles separated by commas and lets a host define its own, so testing for `member` would make every other role an admin.
+- The route file sets no `runtime`: Node.js is Next.js's default, and an app with Cache Components, as `create-next-app` 16.5 makes it, refuses to build with that setting.
+- The README's quickstart and the code in `docs/guides/` are the user's version of this section. CI follows them in a new app ([testing.md](testing.md) §5).
 
 ## 3. Configuration
 
@@ -141,7 +146,7 @@ Plugboard's tables have no foreign keys to host tables, so the host must call pu
 | `caps.api.purge({ userId })` | everything owned by the user in every organization: personal connections, personal skills and their files, access tokens |
 | `caps.api.purge({ orgId, userId })` | the same, limited to one organization (a member leaves an organization) |
 
-Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, which returns a `SkillRef` for every deleted skill, then calls `SkillFiles.delete(ref)` for each ([skills.md](skills.md) §4), so a host's own file storage is purged too. If a file deletion fails, purge still tries the others and then throws an `AggregateError`; the rows are already gone, so the host retries the files with its own `SkillFiles`.
+Shared connectors and shared connections created by a purged user stay. Purge runs `store.purge` in one transaction, which returns a `SkillRef` for every deleted skill, then calls `SkillFiles.delete(ref)` for each ([skills.md](skills.md) §4), so a host's own file storage is purged too. If a file deletion fails, purge still tries the others and then throws an `AggregateError`; the rows are already gone, so the host retries the files with its own `SkillFiles`. If the store fails, nothing is deleted and the same call can be repeated. Until a purge succeeds, a removed member's gateway tokens work, because the gateway does not call `getContext` or `authorize` ([gateway.md](gateway.md) §2), so a host must notice a failed one.
 
 ## 8. Deployment
 
